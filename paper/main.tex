@@ -1,0 +1,841 @@
+\documentclass[11pt, a4paper, UTF8]{ctexart}
+
+\usepackage[margin=2.4cm]{geometry}
+\usepackage{amsmath, amssymb, amsthm, mathtools, bm}
+\usepackage{booktabs, multirow, array, tabularx}
+\usepackage{graphicx, tikz, needspace}
+\usetikzlibrary{arrows.meta, positioning, calc}
+\usepackage[ruled, vlined, linesnumbered]{algorithm2e}
+\SetAlgorithmName{算法}{算法}{算法列表}
+\SetKwInput{KwIn}{输入}
+\usepackage{xcolor, xurl}
+\usepackage[colorlinks=true, linkcolor=blue!65!black, citecolor=teal!75!black, urlcolor=blue!65!black]{hyperref}
+
+\newcommand{\RepoURL}{https://github.com/tiarawhy/Muon_homework}
+
+% 素雅 TikZ 配色（与论文 B 学术风格统一）
+\definecolor{tikzInk}{HTML}{1F2D3D}
+\definecolor{tikzBlue}{HTML}{0072B2}
+\definecolor{tikzSoft}{HTML}{F2F6FA}
+\definecolor{tikzWarm}{HTML}{FDF5EF}
+\definecolor{tikzLine}{HTML}{9AA8B6}
+
+% 定理与数学环境设置（各自独立全局连续编号：假设 1-2、命题 1-3、引理 1、定理 1-3、注记 1-2）
+\newtheorem{theorem}{定理}
+\newtheorem{lemma}{引理}
+\newtheorem{proposition}{命题}
+\newtheorem{assumption}{假设}
+\theoremstyle{remark}
+\newtheorem{remark}{注记}
+
+% 全局统一数学符号宏
+\DeclareMathOperator{\polar}{polar}
+\DeclareMathOperator{\rms}{RMS}
+\DeclareMathOperator{\diag}{diag}
+\DeclareMathOperator{\tr}{tr}
+\DeclareMathOperator{\rank}{rank}
+\DeclareMathOperator{\NS}{NS}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\ip}[2]{\left\langle #1, #2 \right\rangle}
+\newcommand{\nf}[1]{\left\| #1 \right\|_{F}}
+\newcommand{\ns}[1]{\left\| #1 \right\|_{2}}
+\newcommand{\nn}[1]{\left\| #1 \right\|_{*}}
+
+\ctexset{
+  section = {
+    format = \Large\bfseries\raggedright,
+    aftername = \quad
+  },
+  subsection = {
+    format = \large\bfseries\raggedright,
+    aftername = \quad
+  }
+}
+
+% 去掉页眉，将每页页码统一居中显示在页脚
+\pagestyle{plain}
+
+% 放宽浮动体排版参数，减少稀疏纯浮动页
+\renewcommand{\topfraction}{0.88}
+\renewcommand{\bottomfraction}{0.75}
+\renewcommand{\textfraction}{0.08}
+\renewcommand{\floatpagefraction}{0.82}
+
+% 引入由实验日志自动生成的统计宏与表行读取命令
+\makeatletter\let\rowinput\@@input\makeatother
+\input{tables/controlled_macros}
+\input{tables/family_macros}
+\input{tables/lm_macros}
+
+\title{\textbf{面向大语言模型训练的 Muon 类优化算法：\\收敛性分析与数值仿真}}
+\author{学号：2612062 \qquad 姓名：王海尧}
+\date{2026年12月}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+大语言模型隐藏层中的线性投影参数天然具有二维矩阵结构，而 AdamW 等逐坐标自适应方法将权重矩阵展平为向量独立缩放，未能利用参数空间的矩阵谱几何特征。以 Muon 为代表的正交化动量算法先在矩阵空间累积动量，再通过有限步五次 Newton--Schulz 多项式近似极分解，在省去逐元素二阶矩状态的同时抑制梯度奇异值分布的病态性。本文梳理了基础 Muon 及 Moonlight、NorMuon、AdaMuon、MuonClip、Polar Express 与 Dion 等代表性变体的演进脉络，并从精确极因子与实用五步近似两个层面展开非凸收敛性分析。在精确极因子设定下，本文推导了确定性 $\mathcal{O}(T^{-1/2})$ 与随机动量 $\mathcal{O}(T^{-1/4})$ 核范数平稳性界，定量刻画了动量系数对采样噪声与梯度漂移的权衡。针对实用五步经验系数 $(3.4445,\allowbreak -4.7750,\allowbreak 2.0315)$，本文通过区间算术建立显式方向长度与加权对齐界，进而在零初始化、正稳定分母 $\varepsilon > 0$ 与受控解耦权重衰减下证得平均期望梯度 Frobenius 范数的 $\mathcal{O}(T^{-1/4})$ 收敛界，结合右预条件与动态消失正则化视角解释了解耦衰减的无偏机制，并证明了 NorMuon 行缩放的单步对齐界及其在满秩宽矩阵上的完全抵消性质。矩阵仿真验证了确定性与随机收敛阶，实测双对数斜率分别约为 $-0.49$ 与 $-0.22$，同时精确复现了动量的噪声-漂移分解；在 $419{,}328$ 参数的 Tiny Shakespeare 字符级 Transformer 上经独立网格调参与 $3$ 组配对种子评估，基础 Muon 与 Moonlight 的平均报告段交叉熵依次为 \FAMuon{} 与 \FAMoon{} nat/字符，明显优于 AdamW 的 \FAAdam{}，而等步数、等用时与目标损失三种预算评测、匹配衰减分层步幅归因、真实动量奇异谱诊断及高学习率 QK-Clip 压力测试也从多个侧面印证了上述理论分析。
+
+\noindent\textbf{关键词：}大语言模型；Muon 优化器；矩阵极分解；Newton--Schulz 迭代；右预条件；随机非凸优化
+\end{abstract}
+
+\section{引言}
+
+Transformer 模型中的大部分可训练参数集中于自注意力机制的投影矩阵与前馈网络线性层。过去数年，解耦权重衰减自适应矩估计方法 AdamW~\cite{adam,adamw} 几乎成为大模型预训练的默认选择。这类方法为每个坐标维护历史梯度的一阶矩和二阶矩，相当于将二维权重矩阵 $W \in \R^{m \times n}$ 拉直为长向量做逐元素缩放，不仅需要额外保存同维度的二阶矩显存，也忽略了矩阵内部的奇异值耦合结构。
+
+回到线性层前向传播 $y = Wx$ 的算子含义，即使两个权重增量具有相同的 Frobenius 范数，它们对同一单位输入引起的输出扰动也可能相差悬殊；控制单位输入下的最坏输出变化，恰好对应约束增量的矩阵谱范数 $\sup_{\|x\|_2 = 1} \|Dx\|_2 = \ns{D}$。在谱范数球上求解局部线性极小化问题，得到的最陡下降方向正是动量矩阵的精确极因子~\cite{lihong,shen}，它能将所有非零奇异值拉平至同一尺度，使尾部小奇异方向上的微弱梯度信号得到放大。然而在每步训练中直接调用精确奇异值分解计算代价过高，为此 Jordan 等~\cite{jordan,muoncode} 提出 Muon 优化器，改用固定五步的经验五次 Newton--Schulz 矩阵多项式近似极分解，仅依赖高效矩阵乘法便在语言模型训练中取得了良好的收敛效率。
+
+围绕矩阵正交化这一核心思路，学术界与工业界迅速发展出一系列针对不同训练瓶颈的衍生算法。在规模扩展阶段，Liu 等~\cite{moonlight} 在 Moonlight 模型预训练中发现未缩放的 Muon 在不同尺寸隐藏层间存在更新幅度失配，遂提出按矩阵边长统一均方根尺度的缩放方案与解耦权重衰减；为进一步调节同一矩阵内部不同神经元或坐标的更新幅度，Li 等~\cite{nor,norcode} 提出逐行维护二阶统计量的 NorMuon，Si 等~\cite{ada} 则提出维护逐元素二阶矩的 AdaMuon；在万亿参数规模的 Kimi K2 预训练中，针对注意力分数异常增长问题，Kimi 团队~\cite{kimi} 在 Muon 基础上引入逐头查询-键权重裁剪，形成 MuonClip；此外，Amsel 等~\cite{polarx} 从极小极大逼近角度提出分轮优化的 Polar Express 多项式，Ahn 等~\cite{dion} 则设计了面向跨卡分片训练的低秩误差反馈算法 Dion。
+
+相比工程上的快速落地，早期收敛性分析大多做了较多简化。Li 与 Hong~\cite{lihong}、Shen 等~\cite{shen} 建立了精确极因子在确定性与随机动量设定下的核范数平稳性界，Kim 与 Oh~\cite{kim} 则分析了基于 Taylor 截断的 Newton--Schulz 迭代。但在实际实现中，经验五次多项式的系数和为 $0.7010 \neq 1$，即使反复迭代也不会收敛到精确正交矩阵，较弱的奇异方向在五步后仍可能残留较大误差。如何绕开渐近正交假设、直接针对实用五步多项式与解耦权重衰减建立收敛保证，成为连接理论与实践的核心问题；近期 Wang 等~\cite{practical} 给出的右预条件与动态消失正则化视角，为回答这一问题提供了重要工具。与此同时，在多层网络中客观比较不同 Muon 变体还面临两个实际难点：一是改变形状缩放和峰值学习率会同时改变各层相对步幅与解耦权重衰减的累计收缩，若不控制累计衰减并做分层干预，难以判断收益究竟来自哪一组权重；二是增加正交化步数会同步拉高单步计算开销，需要同时在等步数、等用时与目标损失三种预算口径下评估真实收益。
+
+本文围绕上述理论与实证问题展开系统研究。第 2 节介绍基础 Muon 与五步多项式迭代机制，梳理各类衍生变体的结构差异及公开大模型工程实践；第 3 节在精确极因子、实用五步近似与 NorMuon 行缩放三个层面陈述收敛性定理与对齐界，并结合右预条件与动态消失正则化视角阐明解耦衰减机制；第 4 节给出全部命题、引理与定理的自包含证明；第 5 节先通过已知最优解的矩阵仿真检验收敛阶与噪声-漂移分解，再在字符级 Transformer 上开展三口径主对照、匹配衰减分层步幅归因、深度预算权衡、真实动量奇异谱诊断与 QK-Clip 压力测试；第 6 节总结全文并探讨后续研究方向。
+
+\section{算法描述}
+
+\subsection{从逐坐标自适应到矩阵动量与五步正交化}
+
+设隐藏层权重矩阵为 $W \in \R^{m \times n}$，其行对应输出神经元、列对应输入特征，记 $r = \min(m, n)$，$H_t = \nabla f(W_t)$ 为真实梯度，$G_t$ 为第 $t$ 步小批量随机梯度。面对同一梯度 $G_t$，AdamW 利用历史梯度平方对每个坐标分别缩放，而 Muon 先在矩阵层面累积一阶动量，再通过奇异值映射统一调节各正交方向的步幅，两条更新路径的对比如图~\ref{fig:flow} 所示。
+
+具体而言，记 $\odot$ 为逐元素乘法，以零初始化一、二阶矩，AdamW 的矩估计为~\cite{adamw}
+\begin{equation*}
+  m_t = \beta_1 m_{t-1} + (1 - \beta_1) G_t, \qquad
+  v_t = \beta_2 v_{t-1} + (1 - \beta_2) (G_t \odot G_t).
+\end{equation*}
+经偏差修正 $\widehat{m}_t = m_t / (1 - \beta_1^{t+1})$ 与 $\widehat{v}_t = v_t / (1 - \beta_2^{t+1})$ 后，更新方向取为 $\widehat{m}_t / (\sqrt{\widehat{v}_t} + \varepsilon_a)$，使得同一输出神经元连接的不同输入特征各自具有不同的有效步长。
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[x=1cm, y=1cm, >=Stealth, font=\small,
+    box/.style={rounded corners=2pt, draw=tikzLine, fill=tikzSoft, align=center, minimum height=1.08cm, minimum width=3.45cm},
+    link/.style={->, draw=tikzInk!70, line width=.65pt}]
+    \node[box, minimum width=1.35cm, fill=white] (g) at (0.75, 0) {梯度\\ $G_t$};
+    \node[box, fill=tikzWarm] (m) at (4.05, 0.82) {AdamW\\ 一阶矩、二阶矩};
+    \node[box, fill=tikzWarm] (a) at (8.45, 0.82) {逐元素除法\\ $\widehat{m}_t / (\sqrt{\widehat{v}_t} + \varepsilon_a)$};
+    \node[box] (n) at (4.05, -0.82) {Muon\\ 矩阵动量或前瞻组合};
+    \node[box] (b) at (8.45, -0.82) {矩阵多项式\\ $s_{mn}\NS_K(C_t)$};
+    \node[box, minimum width=3.36cm, fill=white] (w) at (13.45, 0) {解耦衰减与更新\\ $(1 - \eta_t\lambda)W_t - \eta_t D_t$};
+    \draw[link] (g.east) -- ++(0.42, 0) |- (m);
+    \draw[link] (g.east) -- ++(0.42, 0) |- (n);
+    \draw[link] (m) -- (a);
+    \draw[link] (n) -- (b);
+    \draw[link] (a) -| (11.0, 0.24) -- ([yshift=0.24cm]w.west);
+    \draw[link] (b) -| (11.0, -0.24) -- ([yshift=-0.24cm]w.west);
+  \end{tikzpicture}
+  \caption{同一隐藏权重块在 AdamW 与 Muon 下的更新路径对比。右侧 $D_t$ 表示各自构造的更新方向，帽号表示偏差修正。}\label{fig:flow}
+\end{figure}
+
+与逐坐标方法不同，矩阵正交化依托紧致奇异值分解定义。设非零矩阵 $C \in \R^{m \times n}$ 仅保留 $s = \rank(C)$ 个正奇异值的分解为 $C = U_s \Sigma_s V_s^\top$，定义其部分极因子为 $P(C) = U_s V_s^\top$，当 $C = 0$ 时约定 $P(0) = 0$。算子 $P(C)$ 将全部非零奇异值统一映射为 $1$：列满秩时 $P^\top P = I_n$，行满秩时 $P P^\top = I_m$，秩亏时二者分别为对应子空间的正交投影。这里的正交化仅作用于更新方向，权重矩阵 $W_t$ 本身仍保持一般矩阵形态。
+
+基础 Muon 从 $M_{-1} = 0$ 出发，按 $M_t = \beta M_{t-1} + (1 - \beta) G_t$ 累积一阶动量；普通动量直接取 $C_t = M_t$，前瞻动量取 $C_t = \beta M_t + (1 - \beta) G_t$。为避免在训练每步求解奇异值分解，实用实现采用 $K$ 步五次 Newton--Schulz 型矩阵多项式近似极因子~\cite{muoncode}：
+\begin{equation}\label{eq:ns}
+  \begin{aligned}
+    X_0 &= \frac{C_t}{\nf{C_t} + \varepsilon}, \qquad A_j = X_j X_j^\top, \\
+    X_{j+1} &= a X_j + (b A_j + c A_j^2) X_j, \qquad (a, b, c) = (3.4445, -4.7750, 2.0315).
+  \end{aligned}
+\end{equation}
+当 $m > n$ 时，先对输入转置再在末步转回，以便始终在较小维度一侧构造 Gram 矩阵；记按原形状返回的输出为 $Q_t = \NS_K(C_t)$。将奇异值分解代入式~\eqref{eq:ns} 可以看出，多项式迭代保持左右奇异向量不变，仅对每个归一化奇异值独立施加一维奇多项式映射 $p(s) = a s + b s^3 + c s^5$。
+
+以二阶对角矩阵 $C = \diag(100, 1)$ 为例，表~\ref{tab:diag} 展示了两个相差百倍的奇异分量在式~\eqref{eq:ns} 下的逐轮变化。前几轮中，较弱分量以接近 $p'(0) = 3.4445$ 的倍率快速放大，至第 $4$ 轮已追平主分量。不过由于 $p(1) = 0.7010 \neq 1$，单位幅度并非该经验映射的不动点，输出会在 $1$ 附近保持有界振荡，因此多做一轮并不一定更接近 $1$，选取步数 $K$ 时需兼顾方向质量与额外计算开销。
+
+\begin{table}[htbp]
+  \centering\small
+  \caption{$C = \diag(100, 1)$ 在经验五次多项式下的方向幅度演化（$\varepsilon = 10^{-7}$），末列为精确极因子参照值。}\label{tab:diag}
+  \vspace{2pt}
+  \begin{tabular*}{0.95\linewidth}{@{\extracolsep{\fill}}lrrrrrr@{}}
+    \toprule
+    方向 & 归一化后 & 第 1 轮 & 第 3 轮 & 第 4 轮 & 第 5 轮 & $P(C)$ \\
+    \midrule
+    第一坐标 & $1.0000$ & $0.7010$ & $0.7207$ & $1.0900$ & $0.6965$ & $1$ \\
+    第二坐标 & $0.0100$ & $0.0344$ & $0.4000$ & $1.0931$ & $0.6989$ & $1$ \\
+    \bottomrule
+  \end{tabular*}
+\end{table}
+
+\subsection{Muon 衍生算法族与结构改进}
+
+在基础 Muon 的矩阵正交化骨架之上，近期衍生算法分别从层间步幅对齐、自适应粒度细化、注意力数值稳定、近似多项式构造与分布式通信压缩五个方向进行了扩展，整体谱系如图~\ref{fig:classification} 所示。
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[x=1cm, y=1cm, >=Stealth, font=\small,
+    root/.style={rounded corners=2pt, fill=tikzInk, text=white, align=center, inner sep=7pt},
+    tag/.style={fill=tikzSoft, draw=tikzLine, minimum width=2.55cm, minimum height=0.70cm, rounded corners=1.5pt, text=tikzBlue!85!black},
+    desc/.style={anchor=west, align=left, font=\small},
+    conn/.style={draw=tikzLine, thick}]
+    \node[root] (core) at (1.42, 0) {基础 Muon\\ 矩阵动量\\ 有限步正交化};
+    \foreach \i/\cat/\txt in {
+      2/层间步幅/{Moonlight \quad 按矩阵边长缩放更新},
+      1/自适应粒度/{NorMuon 逐行调整，AdaMuon 逐元素调整},
+      0/注意力稳定性/{MuonClip \quad 更新后裁剪越界头的查询和键},
+      -1/近似精度/{Polar Express \quad 分轮设计极小极大近似多项式},
+      -2/分布式计算/{Dion \quad 低秩子空间迭代与误差反馈}
+    }{
+      \node[tag] (t\i) at (5.08, 0.94*\i) {\cat};
+      \draw[conn, ->] (core.east) -- (3.30, 0) |- (t\i.west);
+      \node[desc] at (6.58, 0.94*\i) {\txt};
+    }
+  \end{tikzpicture}
+  \caption{按改动位置划分的 Muon 代表性变体与相关方法谱系。}\label{fig:classification}
+\end{figure}
+
+\paragraph{层间尺度对齐与 Moonlight}
+基础 Muon 与 Moonlight 的逐块更新规则可统一写作
+\begin{equation}\label{eq:common}
+  W_{t+1} = (1 - \eta_t \lambda) W_t - \eta_t s_{mn} Q_t.
+\end{equation}
+基础实现采用长宽比因子 $s_{\mathrm{J}} = \sqrt{\max(1, m/n)}$。对于满秩精确极因子，因 $\nf{P}^2 = r$，其逐元素均方根为 $\rms(P) = \nf{P} / \sqrt{mn} = 1 / \sqrt{\max(m, n)}$。Moonlight~\cite{moonlight} 据此将形状因子改为 $s_{\mathrm{L}} = 0.2\sqrt{\max(m, n)}$，使理想情形下各二维隐藏层的更新均方根均保持为 $0.2\eta_t$，从而与 AdamW 的经验更新幅度对齐。原论文亦对比了直接除以实测均方根的写法，但有限步输出 $Q_t$ 的实测均方根存在波动，两种实现会产生可观测差异。
+
+进一步比较两种缩放系数，其比值 $s_{\mathrm{L}} / s_{\mathrm{J}} = 0.2\sqrt{n}$ 仅由输入宽度 $n$ 决定。从表~\ref{tab:shape} 可以看到，在后文的字符级 Transformer 中，前馈扩张层与前馈收缩层仅仅互换了长短边，二者相对基础实现的缩放倍率却相差一倍，这意味着仅调整单一全局学习率无法令两种方案等价。
+
+\begin{table}[htbp]
+  \centering\small
+  \caption{字符 Transformer 隐藏层权重块的形状因子对比，末列为缩放系数比值且未乘主学习率。}\label{tab:shape}
+  \vspace{2pt}
+  \begin{tabular*}{0.90\linewidth}{@{\extracolsep{\fill}}lrrrr@{}}
+    \toprule
+    矩阵块 & 形状 $m \times n$ & $s_{\mathrm{J}}$ & $s_{\mathrm{L}}$ & $s_{\mathrm{L}} / s_{\mathrm{J}}$ \\
+    \midrule
+    融合 QKV & $384 \times 128$ & $1.732$ & $3.919$ & $2.263$ \\
+    注意力输出 & $128 \times 128$ & $1.000$ & $2.263$ & $2.263$ \\
+    前馈扩张 & $512 \times 128$ & $2.000$ & $4.525$ & $2.263$ \\
+    前馈收缩 & $128 \times 512$ & $1.000$ & $4.525$ & $4.525$ \\
+    \bottomrule
+  \end{tabular*}
+\end{table}
+
+\paragraph{行级与逐元素自适应：NorMuon 与 AdaMuon}
+正交化虽然均衡了矩阵的奇异值谱，但同一权重矩阵内不同输出神经元的长期更新能量仍可能失衡。为此，NorMuon~\cite{nor,norcode} 为每个隐藏矩阵维护一个行向量 $v_t \in \R^m$，用来追踪正交化输出各行的均方能量。遵循作者公开代码约定~\cite{norcode}，略去块范数恢复分母中的极小数值保护项，其行缩放步骤写作
+\begin{equation}\label{eq:nor}
+  \begin{aligned}
+    v_{t,i} &= \rho v_{t-1,i} + (1 - \rho) \frac{1}{n} \sum_{j=1}^{n} Q_{t,ij}^2, \\
+    \widehat{Q}_{t,ij} &= \frac{Q_{t,ij}}{\sqrt{v_{t,i}} + \varepsilon_v}, \qquad
+    D_t = \frac{\nf{Q_t}}{\nf{\widehat{Q}_t}} \widehat{Q}_t.
+  \end{aligned}
+\end{equation}
+当更新为零时直接置零，随后在式~\eqref{eq:common} 中用 $D_t$ 替换 $Q_t$ 并沿用 $s_{\mathrm{J}}$，即可在每块仅增加 $m$ 个标量状态的前提下抑制长期占优行的步幅。值得一提的是，NorMuon 预印本伪代码采用普通动量与 $0.2\eta_t\sqrt{mn}$ 整体缩放，而开源仓库使用前瞻动量并恢复原块范数；本文后续仿真采用仓库实现，使 NorMuon 与基础 Muon 的主要实现差异精确落在式~\eqref{eq:nor} 的行处理上。若希望进一步区分同行内的不同坐标，AdaMuon~\cite{ada} 在正交化前对动量取符号，并对正交化输出维护逐元素二阶矩，代价是额外状态增至 $mn$ 项。以 $512 \times 128$ 矩阵为例，NorMuon 仅需额外保存 $512$ 个标量，而逐元素二阶矩需保存 $65{,}536$ 个标量。
+
+\paragraph{注意力稳定性与 MuonClip}
+在超大规模预训练中，注意力分数可能随训练推进剧烈膨胀。Kimi K2 技术报告~\cite{kimi} 采用累积动量 $M_t = \beta M_{t-1} + G_t$ 直接送入正交化，配合 $s_{\mathrm{L}}$ 与解耦权重衰减，并引入逐头 QK-Clip 机制，称为 MuonClip。对标准多头注意力的第 $h$ 个头，前向传播时记录当前批次因果可见位置上的最大注意力分数：
+\begin{equation*}
+  S_h = \max_{b} \max_{1 \le j \le i \le T_{\mathrm{ctx}}} \frac{\ip{q^h_{bi}}{k^h_{bj}}}{\sqrt{d_h}},
+\end{equation*}
+其中 $b$ 遍历批次样本，$i$ 遍历查询位置，$j$ 遍历其因果可见的键位置。一旦观测到 $S_h > \tau$，在优化器完成本步参数更新后令 $\gamma_h = \tau / S_h$，将该头的查询与键投影矩阵 $W_q^h, W_k^h$ 同乘 $\sqrt{\gamma_h}$，其余注意力头与值投影 $W_v$ 保持不变。以两个头为例，若 $S_1 = 200$、$S_2 = 50$ 且阈值 $\tau = 100$，则仅第一个头的 $W_q^1, W_k^1$ 乘以 $1/\sqrt{2}$，相同输入下两头峰值即回落至 $100$ 与 $50$。与统一缩放全部参数梯度的全局裁剪不同，QK-Clip 直接对异常注意力头施加局部尺度反馈。在 K2 的多头潜在注意力架构中，报告对跨头共享的旋转键保持原值，仅对头独立旋转查询乘 $\gamma_h$；本文语言模型采用标准多头注意力，算法~\ref{alg:muon_step} 汇总了含辅助 AdamW 参数与 QK-Clip 的完整单步训练流程。
+
+\begin{algorithm}[htbp]
+  \caption{含辅助参数与 QK-Clip 的 Muon 族单步训练流程（$K=5$，裁剪阈值 $\tau$）}\label{alg:muon_step}
+  \KwIn{隐藏矩阵集合 $\mathcal{W}$，辅助参数集合 $\mathcal{A}$，优化器状态，当前小批量与学习率 $\eta_t$。}
+  执行前向传播计算交叉熵损失；若启用 QK-Clip，按层和注意力头记录最大 logit 值 $S_h$\;
+  执行反向传播，将 $\mathcal{W} \cup \mathcal{A}$ 的梯度按联合二范数裁剪至阈值 $1$\;
+  \ForEach{隐藏矩阵 $W \in \mathcal{W}$}{
+    更新一阶动量 $M_t$：基础 Muon、Moonlight 与 NorMuon 构造前瞻输入 $C_t = \beta M_t + (1-\beta)G_t$，Kimi 配方取累积动量 $C_t = M_t$\;
+    按式~\eqref{eq:ns} 初始化 $X_0$，循环迭代 $j = 0, \dots, K-1$，恢复原形状得 $Q_t = X_K$\;
+    \If{采用 NorMuon}{
+      更新行均方 $v_t$，按式~\eqref{eq:nor} 构造行归一化方向 $D_t$ 并替换 $Q_t$\;
+    }
+    根据配方选择形状因子 $s_{mn} \in \{s_{\mathrm{J}}, s_{\mathrm{L}}\}$，按式~\eqref{eq:common} 原位更新 $W$\;
+  }
+  以辅助学习率对辅助参数集 $\mathcal{A}$ 执行一步 AdamW 更新\;
+  \If{启用 QK-Clip}{
+    \ForEach{满足 $S_h > \tau$ 的注意力头 $h$}{
+      将已更新的 $W_q^h, W_k^h$ 同乘 $\sqrt{\tau / S_h}$\;
+    }
+  }
+\end{algorithm}
+
+\subsection{算量特性、分布式变体与公开大模型工程实践}
+
+记 $d = \max(m, n)$。每轮五次多项式迭代需计算 Gram 矩阵 $X X^\top$、其平方及与 $X$ 的乘积，算量为 $\mathcal{O}(r^2 d + r^3)$；当 $r = d$ 时呈立方阶，而逐元素 AdamW 更新为 $\mathcal{O}(mn)$。增加步数 $K$ 不会占用额外的持久动量显存，但会线性增加每步正交化的矩阵乘法次数。为提升固定算量下的逼近精度，Polar Express~\cite{polarx} 依据各轮奇异值所在区间分步求解极小极大最优多项式；而在跨卡分片训练中，对各分片独立求极分解通常无法还原整块极因子——例如列向量 $(1, 1)^\top$ 的极因子为 $(1, 1)^\top / \sqrt{2}$，拆成两片分别正交化却会得到 $(1, 1)^\top$——因此 Dion~\cite{dion} 采用上轮子空间热启动低秩迭代并配合误差反馈，以压低大矩阵的通信与计算负担。
+
+在大规模预训练的公开实证方面，Moonlight~\cite{moonlight} 在一个不计嵌入总参数 $15.29\text{B}$、每词元激活 $2.24\text{B}$ 的混合专家模型上进行了同架构对照。表~\ref{tab:large} 摘录了双方均训练 $1.2\text{T}$ 词元时的主要基准结果：Muon 在代码生成 HumanEval 与数学推理 CMath 上领先明显，MMLU 基本持平，BBH 略低于 AdamW；该团队另基于稠密模型拟合计算最优缩放曲线，报告达到相同语言建模损失约需 AdamW 基准 $52\%$ 的训练 FLOPs。此外，NorMuon~\cite{nor} 在 $1.1\text{B}$ 预训练中报告相对 AdamW 节省 $21.74\%$ 训练步数并给出分布式行统计实现；Kimi K2~\cite{kimi} 则在总参数约 $1\text{T}$、每词元激活 $32\text{B}$ 的规模下，借助 MuonClip 完成了 $15.5\text{T}$ 词元的稳定预训练。
+
+\begin{table}[htbp]
+  \centering\small
+  \caption{Moonlight 同架构公开大模型对照，摘自 Liu 等~\cite{moonlight} 表 4 的 $1.2\text{T}$ 词元检查点，数值越高越好。}\label{tab:large}
+  \vspace{2pt}
+  \begin{tabular}{lrrr}
+    \toprule
+    评测指标 & Moonlight-A（AdamW） & Moonlight（Muon） & 差值 \\
+    \midrule
+    HumanEval & $29.3$ & $37.2$ & $+7.9$ \\
+    CMath & $57.8$ & $60.2$ & $+2.4$ \\
+    MMLU & $60.2$ & $60.4$ & $+0.2$ \\
+    BBH & $45.3$ & $43.2$ & $-2.1$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+从工程系统实现角度看，实际部署 Muon 族算法通常需注意三项基本细节。首先应按参数语义分组，将二维隐藏投影矩阵交由 Muon 更新，而词元嵌入、位置嵌入、输出头以及归一化参数交给辅助 AdamW；在本文字符模型中，八个隐藏矩阵占总参数的 $93.8\%$，若嵌入与输出头共享权重则须按参数对象去重。其次要保持主辅优化器更新一致，在混合精度反缩放后执行联合全局梯度裁剪，遇到非有限梯度时主辅优化器与学习率调度器共同跳过本步，断点续训时须完整保存包括 NorMuon 行二阶矩在内的双优化器状态。最后应将训练收益与实现开销分开衡量，同时报告步数预算、实际墙钟时间与目标损失，并在多卡部署 QK-Clip 时明确各头最大值跨微批与设备的汇总方式。
+
+\section{收敛性结果}
+
+本节针对单矩阵变量 $W \in \R^{m \times n}$ 的无约束非凸优化问题，依次给出精确极因子、实用五步多项式与 NorMuon 行缩放的收敛性及方向对齐结果，并结合右预条件视角阐明解耦权重衰减的作用机制。为聚焦更新方向本身的性质，本节将式~\eqref{eq:common} 中的常形状因子取为 $1$；对单块常数缩放 $s_{mn} = s > 0$，通过变量代换 $\eta' = \eta s$ 与 $\lambda' = \lambda / s$ 即可将其等价吸收进学习率与衰减系数。
+
+记矩阵内积 $\ip{A}{B} = \tr(A^\top B)$，$\nf{A}, \ns{A}, \nn{A}$ 依次表示 Frobenius 范数、谱范数与核范数，满足紧不等式 $\nf{A} \le \nn{A} \le \sqrt{r}\,\nf{A}$。令 $H_t = \nabla f(W_t)$，$\mathcal{F}_t$ 为第 $t$ 步采样前的自然滤子，从而 $W_t$ 关于 $\mathcal{F}_t$ 可测。本文采用最优化领域两条标准假设：
+
+\begin{assumption}[下有界与 Frobenius 光滑性]\label{ass:smooth}
+  目标函数 $f: \R^{m \times n} \to \R$ 满足 $f(W) \ge f_{\inf} > -\infty$，且梯度满足 Lipschitz 连续性：存在常数 $L > 0$，使得对任意 $X, Y \in \R^{m \times n}$ 有 $\nf{\nabla f(X) - \nabla f(Y)} \le L \nf{X - Y}$。固定初值 $W_0$，记 $\Delta := f(W_0) - f_{\inf}$。
+\end{assumption}
+
+\begin{assumption}[随机梯度条件无偏与方差有界]\label{ass:noise}
+  小批量随机梯度噪声 $\xi_t := G_t - H_t$ 满足条件无偏性 $\E[\xi_t \mid \mathcal{F}_t] = 0$ 及有界二阶矩 $\E[\nf{\xi_t}^2 \mid \mathcal{F}_t] \le v^2$，其中 $v = \sigma / \sqrt{B}$，$B$ 为批量大小。
+\end{assumption}
+
+在假设~\ref{ass:smooth} 下，沿线段 $W - u\eta D$ 积分立得标准下降不等式：
+\begin{equation}\label{eq:descent}
+  f(W - \eta D) \le f(W) - \eta \ip{\nabla f(W)}{D} + \frac{L \eta^2}{2} \nf{D}^2.
+\end{equation}
+
+\subsection{精确极因子的几何最优性与收敛速率}
+
+若要求单步更新满足谱范数约束 $\ns{D} \le 1$，式~\eqref{eq:descent} 中线性下降项的极小化具有显式解：
+
+\begin{proposition}[谱范数球上的最陡方向]\label{pr:geometry}
+  对任意矩阵 $C \in \R^{m \times n}$，成立 $\max_{\ns{D} \le 1} \ip{C}{D} = \nn{C}$，且部分极因子 $D = P(C)$ 达到最大值。
+\end{proposition}
+
+借助该对偶关系，可直接建立确定性与随机动量设定下精确极因子更新的核范数平稳性界，其中随机情形沿用 Shen 等~\cite{shen} 的误差分解框架：
+
+\begin{theorem}[全梯度与精确极因子]\label{th:det}
+  在假设~\ref{ass:smooth} 下，令 $W_{t+1} = W_t - \eta P(H_t)$，步长 $\eta > 0$。运行 $T$ 步后满足
+  \begin{equation}\label{eq:det}
+    \frac{1}{T} \sum_{t=0}^{T-1} \nn{H_t} \le \frac{\Delta}{\eta T} + \frac{L r \eta}{2}.
+  \end{equation}
+  当 $\Delta > 0$ 时，取 $\eta = \sqrt{2\Delta / (L r T)}$ 可得 $\frac{1}{T}\sum_{t=0}^{T-1}\nn{H_t} \le \sqrt{2 \Delta L r / T} = \mathcal{O}(T^{-1/2})$。
+\end{theorem}
+
+\begin{remark}[小梯度邻域的步长约束与末步振荡]\label{rem:det}
+  在式~\eqref{eq:descent} 中代入 $D = P(H)$（$H \neq 0$），保证上界严格下降的充分条件为 $0 < \eta < 2\nn{H} / (L \rank(H))$。当梯度逐渐趋近于零时，允许严格下降的步长线性缩小，而极因子的长度仅取决于秩，因此固定正步长会在驻点附近往返振荡。例如一维二次问题 $f(w) = w^2 / 2$ 的极因子更新退化为 $w_{t+1} = w_t - \eta \operatorname{sign}(w_t)$，一旦 $0 < w_0 < \eta$，序列便会在 $w_0$ 与 $w_0 - \eta$ 之间周期往返。由此可见，式~\eqref{eq:det} 刻画的是整条轨迹上的平均平稳性而非单步单调收敛。
+\end{remark}
+
+\begin{theorem}[随机动量与精确极因子~\cite{shen}]\label{th:stoch}
+  在假设~\ref{ass:smooth} 与假设~\ref{ass:noise} 下，记 $q = 1 - \beta$，其中 $0 \le \beta < 1$。取 $M_0 = G_0$，当 $t \ge 1$ 时令 $M_t = \beta M_{t-1} + q G_t$，执行 $W_{t+1} = W_t - \eta P(M_t)$。对一次运行中固定的 $\eta > 0$ 与 $\beta$，有
+  \begin{equation}\label{eq:stoch}
+    \frac{1}{T} \sum_{t=0}^{T-1} \E\big[\nn{H_t}\big]
+    \le \frac{\Delta}{\eta T}
+    + L r \eta \left(\frac{1}{2} + \frac{2\beta}{q}\right)
+    + 2\sqrt{r}\, v \left(\sqrt{\frac{q}{1 + \beta}} + \frac{1}{T q}\right).
+  \end{equation}
+  固定批量 $B$，对给定预算取 $q = T^{-1/2}$、$\eta = c_\eta T^{-3/4}$（其中 $c_\eta > 0$ 为常数），则右端为 $\mathcal{O}(T^{-1/4})$。
+\end{theorem}
+
+\begin{remark}[动量系数对采样噪声与梯度漂移的权衡]\label{rem:tradeoff}
+  从式~\eqref{eq:stoch} 可以看出，增大动量系数 $\beta$ 会压低稳态采样噪声系数 $\sqrt{q / (1 + \beta)}$，却会同步放大历史梯度漂移系数 $\beta / q$。例如固定 $\eta$ 并将 $\beta$ 从 $0.80$ 提至 $0.95$ 时，噪声系数由 $1/3$ 降至约 $0.160$，漂移系数 $\beta / q$ 却由 $4$ 升至 $19$。因此在大批量低噪声场景下，继续提高动量系数未必有利；同时，若通过缩小 $q$ 来压低稳态噪声，步长 $\eta$ 必须比 $q$ 衰减得更快以保证 $\eta / q \to 0$，这正是参数配比 $\eta \propto T^{-3/4}$ 与 $q \propto T^{-1/2}$ 的内在原因。
+\end{remark}
+
+\subsection{实用五步多项式的显式幅度界与随机非凸收敛}
+
+定理~\ref{th:det} 与定理~\ref{th:stoch} 虽给出了精确极因子的核范数保证，但在实际训练中并不可行。若直接把实用五步经验多项式视作带误差的近似极因子，由于 $p(1) = 0.7010 \neq 1$ 且尾部弱奇异方向误差常接近 $1$，朴素套用谱范数近似误差会留下无法消除的常数偏差。为此，需要绕开精确极分解逼近视角，直接衡量近似方向在梯度内积上保留的实际下降量。对任意非零矩阵 $C$，定义奇异值加权对齐比 $a(C, D)$ 与归一化平方长度 $b(D)$：
+\begin{equation}\label{eq:ab}
+  a(C, D) := \frac{\ip{C}{D}}{\nn{C}} = \frac{\sum_i \sigma_i u_i^\top D v_i}{\sum_i \sigma_i}, \qquad
+  b(D) := \frac{\nf{D}^2}{r}.
+\end{equation}
+前者刻画式~\eqref{eq:descent} 的线性下降效率，后者决定二次曲率项大小。例如当 $C = \diag(1, e)$、$D = \diag(1, 0)$ 且 $0 < e \ll 1$ 时，尽管最差方向谱误差 $\ns{D - P(C)} = 1$，加权对齐比 $a(C, D) = 1 / (1 + e)$ 依然接近 $1$。
+
+与基于 $x^{-1/2}$ Taylor 截断构造的理论多项式~\cite{kim} 不同，下面直接分析式~\eqref{eq:ns} 中的实用经验系数~\cite{muoncode}。记五次复合映射为 $p^{\circ 5}$，取常数 $\alpha = 0.68$ 与 $R = 1.21\sqrt{r}$：
+
+\begin{lemma}[五步实用多项式的长度与对齐界]\label{lem:poly}
+  对所有 $s \in [0, 1]$，五步经验多项式满足 $\alpha s \le p^{\circ 5}(s) \le 1.21$。在分母为 $\nf{C} + \varepsilon$（$\varepsilon > 0$）的归一化设定下，实数算术输出 $D(C) = \NS_5(C)$ 恒满足
+  \begin{equation}\label{eq:polybound}
+    \nf{D(C)} \le R, \qquad
+    \ip{C}{D(C)} \ge \alpha \frac{\nf{C}^2}{\nf{C} + \varepsilon} \ge \alpha \big(\nf{C} - \varepsilon\big).
+  \end{equation}
+\end{lemma}
+
+\begin{proposition}[全梯度与五步近似]\label{pr:five}
+  在假设~\ref{ass:smooth} 下，对无动量、无衰减的五步更新 $W_{t+1} = W_t - \eta D(H_t)$，有
+  \begin{equation}\label{eq:five}
+    \frac{1}{T} \sum_{t=0}^{T-1} \nf{H_t}
+    \le \frac{\Delta}{0.68\,\eta T} + \frac{1.21^2 L r \eta}{1.36} + \varepsilon.
+  \end{equation}
+\end{proposition}
+
+在式~\eqref{eq:five} 中取 $\eta = c_\eta T^{-1/2}$，立得 $\mathcal{O}(T^{-1/2}) + \varepsilon$ 的平均梯度 Frobenius 范数界。直接控制输出长度上界 $R = 1.21\sqrt{r}$ 比按原点最大放大率 $p^{\circ 5}(s) / s \le 3.4445^5 \approx 484.88$ 统一放缩更为紧致，例如当 $r = 12$ 时，式~\eqref{eq:five} 中 $L\eta$ 的系数仅约 $12.92$。进一步定义有效秩 $r_{\mathrm{eff}} := (\nn{C} / \nf{C})^2 \in [1, r]$，由式~\eqref{eq:polybound} 可得 $a(C, D(C)) \ge \frac{\alpha}{\sqrt{r_{\mathrm{eff}}}} \frac{\nf{C}}{\nf{C} + \varepsilon}$；当矩阵奇异值集中于少数主方向时，这一对齐下界远紧于统一使用 $\sqrt{r}$ 的保守估计。
+
+在此基础上，结合零初始化随机动量与解耦权重衰减，借鉴 Wang 等~\cite{practical} 通过方向对齐估计下降的思路，我们建立直接对应实际代码分母 $\nf{C} + \varepsilon$ 的随机非凸收敛主定理：
+
+\begin{theorem}[带解耦衰减的五步实用 Muon 收敛定理]\label{th:practical}
+  设假设~\ref{ass:smooth} 与假设~\ref{ass:noise} 成立。取零初始化 $M_{-1} = 0$，令
+  \begin{equation*}
+    M_t = \beta M_{t-1} + q G_t, \qquad
+    W_{t+1} = (1 - \eta \lambda) W_t - \eta D(M_t).
+  \end{equation*}
+  对给定迭代预算 $T$，选定 $\eta = c_\eta T^{-3/4}$、$q = 1 - \beta = c_q T^{-1/2}$ 与 $0 < \varepsilon \le c_\varepsilon T^{-1/4}$，其中 $c_\eta, c_\varepsilon > 0$ 且 $0 < c_q \le 1$ 为常数，并选择衰减系数 $\lambda \ge 0$ 满足
+  \begin{equation}\label{eq:wdcondition}
+    \eta \lambda \le 1, \qquad \lambda \big(\nf{W_0} + \eta T R\big) \le \frac{\alpha}{2}.
+  \end{equation}
+  固定矩阵维度与批量 $B$，则原目标函数梯度满足
+  \begin{equation}\label{eq:practical}
+    \frac{1}{T} \sum_{t=0}^{T-1} \E\big[\nf{H_t}\big] = \mathcal{O}\!\left(T^{-1/4}\right).
+  \end{equation}
+  若改用前瞻动量 $C_t = \beta M_t + q G_t$，相同参数配置下亦成立 $\mathcal{O}(T^{-1/4})$ 收敛阶。
+\end{theorem}
+
+\subsection{NorMuon 行缩放的单步对齐与宽矩阵抵消性质}
+
+在五步正交化之后进一步叠加式~\eqref{eq:nor} 的神经元级行自适应，会改变输出矩阵的行间权重分布。下面给出该操作的单步对齐下界，并指出行自适应在满秩宽矩阵上自动抵消的结构条件：
+
+\begin{proposition}[NorMuon 的单步对齐与宽矩阵抵消]\label{pr:row}
+  对任意非零输入 $C$，记 $Q = D(C)$，设 $A = \diag(w_1, \dots, w_m)$ 为式~\eqref{eq:nor} 中的正对角行缩放矩阵，满足 $0 < w_{\min} \le w_i \le w_{\max}$。精确恢复原块范数后成立
+  \begin{equation}\label{eq:row}
+    a\!\left(C, \frac{\nf{Q}}{\nf{AQ}} A Q\right) \ge \frac{w_{\min}}{w_{\max}} a(C, Q) > 0.
+  \end{equation}
+  特别地，当 $m \le n$、每步输入行满秩且正交化取精确极因子 $P(C_t)$ 时，从 $v_{-1, i} = 0$ 出发有 $v_{t, i} = (1 - \rho^{t+1}) / n$ 与行号 $i$ 无关，此时行缩放退化为公因子并在块范数恢复步骤中被完全抵消，NorMuon 与基础 Muon 的更新方向完全重合。
+\end{proposition}
+
+对于高矩阵（$m > n$）或有限步近似，$Q_t Q_t^\top$ 的对角元一般不再相等，行自适应才会对方向产生实质修正。例如对列向量 $C = (3, 4)^\top$，其精确极因子为 $P(C) = (0.6, 0.8)^\top$；首步行均方与 $0.36, 0.64$ 成比例，经行归一化并恢复块范数后方向变为 $(1, 1)^\top / \sqrt{2}$，此时对齐比 $a = 7 / (5\sqrt{2}) \approx 0.990$，总长度保持为 $1$ 而更新已向较弱行倾斜。
+
+\subsection{右预条件动态正则阐释与收敛界适用范围}
+
+定理~\ref{th:practical} 通过受控衰减条件~\eqref{eq:wdcondition} 将权重衰减项直接吸收进主下降项，得到了原目标的无偏收敛。为了从几何上进一步解释实用五步多项式与解耦权重衰减的协同作用，可以引入 Wang 等~\cite{practical} 的右预条件表征。将单步五次映射分解为 $p(s) = s \cdot \phi(s^2)$，其中二次多项式 $\phi(u) = 3.4445 - 4.7750 u + 2.0315 u^2$ 的判别式 $\Delta_\phi = (-4.7750)^2 - 4 \times 3.4445 \times 2.0315 \approx -5.189 < 0$，因此 $\phi(u) \ge 0.6386 > 0$ 在实轴上恒严格为正。记五步偶次复合因子为 $\psi_5(s^2) := \prod_{k=0}^{4} \phi\big((p^{\circ k}(s))^2\big) > 0$，则 $p^{\circ 5}(s) = s\,\psi_5(s^2)$，从而式~\eqref{eq:ns} 的五步输出可精确写为动量右乘对称正定矩阵 $P_t \in \R^{n \times n}$：
+\begin{equation}\label{eq:right_precond}
+  D(M_t) = M_t P_t, \qquad
+  P_t := \frac{1}{\nf{M_t} + \varepsilon}\, \psi_5\!\left(\frac{M_t^\top M_t}{(\nf{M_t} + \varepsilon)^2}\right) \succ 0.
+\end{equation}
+在此表征下，带解耦权重衰减的更新步等价于对时变复合目标 $f(W) + \mathcal{R}_t(W)$ 执行右预条件下降：
+\begin{equation}\label{eq:dyn_reg}
+  W_{t+1} = W_t - \eta \big(M_t + \lambda W_t P_t^{-1}\big) P_t, \qquad
+  \mathcal{R}_t(W) := \frac{\lambda}{2} \tr\!\big(W P_t^{-1} W^\top\big).
+\end{equation}
+由引理~\ref{lem:poly} 知 $\psi_5(s^2) \ge \alpha = 0.68$，故逆矩阵满足 $P_t^{-1} \preceq \frac{\nf{M_t} + \varepsilon}{\alpha} I_n$。与传统耦合 $\ell_2$ 正则化将驻点永久偏移至 $\nabla f(W) + \lambda W = 0$ 不同，此处的动态正则项满足 $\mathcal{R}_t(W_t) \le \frac{\lambda \nf{W_t}^2}{2\alpha}(\nf{M_t} + \varepsilon)$，会随动量范数趋近于零而自动衰减。当采用固定常数 $\lambda > 0$ 且 $\eta\lambda < 1$ 时，由数学归纳法立得权重序列始终受限于有界谱球 $\ns{W_t} \le \max\{\ns{W_0}, 1.21 / \lambda\}$，有效抑制长周期训练中的权重发散；而当采用条件~\eqref{eq:wdcondition} 允许的随预算衰减强度 $\lambda = \mathcal{O}(T^{-1/4})$ 时，则无需先验梯度有界假设即可保证原目标梯度无偏收敛至零。
+
+表~\ref{tab:guarantees} 汇总了本节各项理论保证的控制对象与上界量级。在实际多层网络训练中，各隐藏矩阵共同影响下一步梯度，且通常伴随全局梯度裁剪与 QK-Clip 反馈，因此上述收敛界严格对应各自指定的单块迭代模型，多层联合交互效应将在第 5 节的数值实验中进一步考察。
+
+\begin{table}[htbp]
+  \centering\small
+  \caption{第 3 节各项理论结论的控制对象与上界量级，均值均针对更新前 $t = 0, \dots, T-1$。}\label{tab:guarantees}
+  \vspace{2pt}
+  \begin{tabularx}{\linewidth}{@{}llXl@{}}
+    \toprule
+    结论 & 更新方向 & 设定条件与度量 & 上界量级 \\
+    \midrule
+    定理~\ref{th:det} & $P(H_t)$ & 确定性全梯度，无衰减，平均核范数 & $\mathcal{O}(T^{-1/2})$ \\
+    定理~\ref{th:stoch} & $P(M_t)$ & 随机动量，$M_0 = G_0$，平均核范数 & $\mathcal{O}(T^{-1/4})$ \\
+    命题~\ref{pr:five} & $D(H_t)$ & 确定性全梯度，固定 $\varepsilon$，平均 F 范数 & $\mathcal{O}(T^{-1/2}) + \varepsilon$ \\
+    定理~\ref{th:practical} & $D(M_t)$ / $D(C_t)$ & 随机零初始化，受控衰减，平均 F 范数 & $\mathcal{O}(T^{-1/4})$ \\
+    命题~\ref{pr:row} & 行缩放 $D_t$ & 固定输入，块范数精确恢复 & 单步对齐下界 \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\needspace{6\baselineskip}
+\section{结果的证明}
+
+本节依次给出第 3 节全部命题、引理与定理的自包含证明。
+
+\subsection{\texorpdfstring{命题~\ref{pr:geometry}}{命题 1} 与\texorpdfstring{定理~\ref{th:det}}{定理 1} 的证明}
+
+\begin{proof}[命题~\ref{pr:geometry} 的证明]
+  若 $C = 0$，取 $D = 0$ 时结论显然成立。当 $C \neq 0$ 时，写仅保留正奇异值的紧致奇异值分解 $C = \sum_{i=1}^{s} \sigma_i u_i v_i^\top$。对任意满足 $\ns{D} \le 1$ 的矩阵 $D$，由 Cauchy--Schwarz 不等式与单位向量性质有 $u_i^\top D v_i \le \ns{D} \le 1$，从而
+  \begin{equation*}
+    \ip{C}{D} = \sum_{i=1}^{s} \sigma_i u_i^\top D v_i \le \sum_{i=1}^{s} \sigma_i = \nn{C}.
+  \end{equation*}
+  取部分极因子 $D = P(C) = \sum_{i=1}^{s} u_i v_i^\top$，此时 $\ns{D} = 1$ 且 $D v_i = u_i$，上式每一项同时取等，证毕。
+\end{proof}
+
+\begin{proof}[定理~\ref{th:det} 的证明]
+  由命题~\ref{pr:geometry} 知 $\ip{H_t}{P(H_t)} = \nn{H_t}$；又因部分极因子的非零奇异值均为 $1$，有 $\nf{P(H_t)}^2 = \rank(H_t) \le r$。代入下降不等式~\eqref{eq:descent} 并沿 $t = 0, \dots, T-1$ 求和，结合 $f(W_T) \ge f_{\inf}$ 得
+  \begin{equation*}
+    \eta \sum_{t=0}^{T-1} \nn{H_t}
+    \le f(W_0) - f(W_T) + \frac{L r T \eta^2}{2}
+    \le \Delta + \frac{L r T \eta^2}{2}.
+  \end{equation*}
+  两边同除以 $\eta T$ 即得式~\eqref{eq:det}；令右端两项相等解得最优步长 $\eta = \sqrt{2\Delta / (L r T)}$，代回即得 $\sqrt{2 \Delta L r / T}$。
+\end{proof}
+
+\subsection{\texorpdfstring{定理~\ref{th:stoch}}{定理 2} 的证明}
+
+\begin{proof}[定理~\ref{th:stoch} 的证明]
+  记动量跟踪误差 $E_t := M_t - H_t$ 与更新方向 $Q_t := P(M_t)$。由核范数三角不等式、Cauchy--Schwarz 不等式以及 $\nf{Q_t} \le \sqrt{r}$ 可得
+  \begin{equation*}
+    \ip{H_t}{Q_t} = \nn{M_t} - \ip{E_t}{Q_t}
+    \ge \nn{H_t} - \nn{E_t} - \sqrt{r}\,\nf{E_t}
+    \ge \nn{H_t} - 2\sqrt{r}\,\nf{E_t}.
+  \end{equation*}
+  将此式代入下降不等式~\eqref{eq:descent}，取全期望并沿 $t = 0, \dots, T-1$ 求平均，相较定理~\ref{th:det} 上界多出误差项 $\frac{2\sqrt{r}}{T} \sum_{t=0}^{T-1} \E\big[\nf{E_t}\big]$。
+
+  利用递推关系 $E_t = \beta E_{t-1} + q \xi_t + \beta (H_{t-1} - H_t)$ 与初值 $E_0 = \xi_0$，将 $E_t$ 显式拆分为采样噪声项 $Z_t$ 与历史梯度漂移项 $J_t$：
+  \begin{equation}\label{eq:split}
+    E_t = Z_t + J_t, \qquad
+    Z_t := \beta^t \xi_0 + q \sum_{j=1}^{t} \beta^{t-j} \xi_j, \qquad
+    J_t := \beta \sum_{j=1}^{t} \beta^{t-j} (H_{j-1} - H_j).
+  \end{equation}
+  当 $i < j$ 时，由假设~\ref{ass:noise} 的条件无偏性有 $\E\ip{\xi_i}{\xi_j} = \E\ip{\xi_i}{\E[\xi_j \mid \mathcal{F}_j]} = 0$，故展开 $\E\nf{Z_t}^2$ 时所有交叉项期望为零：
+  \begin{equation}\label{eq:var}
+    \E\nf{Z_t}^2
+    \le v^2 \left[\beta^{2t} + q^2 \sum_{j=1}^{t} \beta^{2(t-j)}\right]
+    = v^2 \left[\beta^{2t} + \frac{q}{1 + \beta}\big(1 - \beta^{2t}\big)\right].
+  \end{equation}
+  对于漂移项，由 $L$-光滑性知 $\nf{H_{j-1} - H_j} \le L \eta \nf{Q_{j-1}} \le L \eta \sqrt{r}$，从而 $\nf{J_t} \le \beta L \eta \sqrt{r} / q$。再结合 Jensen 不等式 $\E\nf{Z_t} \le \sqrt{\E\nf{Z_t}^2} \le v \big(\beta^t + \sqrt{q / (1 + \beta)}\big)$ 及 $\sum_{t=0}^{T-1} \beta^t \le 1 / q$，得
+  \begin{equation*}
+    \frac{1}{T} \sum_{t=0}^{T-1} \E\big[\nf{E_t}\big]
+    \le v \left(\frac{1}{T q} + \sqrt{\frac{q}{1 + \beta}}\right) + \frac{\beta L \eta \sqrt{r}}{q}.
+  \end{equation*}
+  代回平均下降界即得式~\eqref{eq:stoch}。取 $q = T^{-1/2}$、$\eta = c_\eta T^{-3/4}$ 时，$(\eta T)^{-1}$、$\eta / q$ 与 $\sqrt{q}$ 均为 $\mathcal{O}(T^{-1/4})$，而 $1 / (T q) = T^{-1/2}$，故整体界为 $\mathcal{O}(T^{-1/4})$。
+\end{proof}
+
+\subsection{\texorpdfstring{引理~\ref{lem:poly}}{引理 1} 与\texorpdfstring{命题~\ref{pr:five}}{命题 2} 的证明}
+
+\begin{proof}[引理~\ref{lem:poly} 的证明]
+  对单步映射 $p(s) = 3.4445 s - 4.7750 s^3 + 2.0315 s^5$ 求导得 $p'(s) = 3.4445 - 14.325 s^2 + 10.1575 s^4$，这是关于 $s^2$ 的二次式。检验导数在端点处的符号可知，其两个正驻点分别位于闭区间 $[0.55452, 0.55453]$ 与 $[1.05013, 1.05014]$ 内。在任一闭区间 $[l, u] \subset (0, \infty)$ 上，将 $p(s)$ 中正系数项取于左端点 $l$、负系数项取于右端点 $u$ 即得严格下界，互换端点即得严格上界；由此可直接验证两处极值依次落入 $(1.2023, 1.2025)$ 与 $(0.6816, 0.6820)$ 内，且端点值 $p(1.21) \in (0.9778, 0.9779)$。
+
+  在首个正驻点左侧即 $0 \le s \le 0.56$ 上，有 $p(s) \ge s(3.4445 - 4.7750 \times 0.56^2) > s$。综合上述单调性与极值界可知，整个区间 $[0, 1.21]$ 上恒成立
+  \begin{equation*}
+    \min(s, 0.68) \le p(s) \le 1.21.
+  \end{equation*}
+  因此 $[0, 1.21]$ 是映射 $p$ 的不变区间；对任意初始值 $s \in [0, 1]$，复合五次后仍有 $p^{\circ 5}(s) \le 1.21$ 且 $p^{\circ 5}(s) \ge \min(s, 0.68) \ge 0.68 s = \alpha s$。
+
+  记 $z = \nf{C}$，归一化奇异值为 $s_i = \sigma_i / (z + \varepsilon) \in [0, 1]$。因矩阵多项式沿原左右奇异向量作用，故 $\nf{D(C)}^2 = \sum_{i=1}^{s} p^{\circ 5}(s_i)^2 \le 1.21^2 r = R^2$，且
+  \begin{equation*}
+    \ip{C}{D(C)} = \sum_{i=1}^{s} \sigma_i p^{\circ 5}(s_i)
+    \ge \alpha \sum_{i=1}^{s} \frac{\sigma_i^2}{z + \varepsilon}
+    = \alpha \frac{z^2}{z + \varepsilon}
+    = \alpha \left(z - \varepsilon + \frac{\varepsilon^2}{z + \varepsilon}\right)
+    \ge \alpha (z - \varepsilon). \qedhere
+  \end{equation*}
+\end{proof}
+
+\begin{proof}[命题~\ref{pr:five} 的证明]
+  将式~\eqref{eq:polybound} 代入下降不等式~\eqref{eq:descent}，有
+  \begin{equation*}
+    \alpha \eta \nf{H_t} \le f(W_t) - f(W_{t+1}) + \alpha \eta \varepsilon + \frac{L \eta^2 R^2}{2}.
+  \end{equation*}
+  沿 $t = 0, \dots, T-1$ 求和，利用 $f(W_T) \ge f_{\inf}$ 并两边同除以 $\alpha \eta T$，代入 $\alpha = 0.68$ 与 $R^2 = 1.21^2 r$ 即得式~\eqref{eq:five}。
+\end{proof}
+
+\subsection{\texorpdfstring{定理~\ref{th:practical}}{定理 3} 的证明}
+
+\begin{proof}[定理~\ref{th:practical} 的证明]
+  记 $D_t = D(M_t)$ 与 $S := R + \alpha / 2$。由条件~\eqref{eq:wdcondition} 中 $0 \le 1 - \eta \lambda \le 1$ 及 $\nf{D_t} \le R$，三角不等式递推给出 $\nf{W_t} \le \nf{W_0} + \eta t R \le \nf{W_0} + \eta T R$；再由条件~\eqref{eq:wdcondition} 第二式立得 $\lambda \nf{W_t} \le \alpha / 2$，进而总更新方向满足确定性上界 $\nf{D_t + \lambda W_t} \le R + \alpha / 2 = S$。
+
+  令 $E_t := M_t - H_t$。由引理~\ref{lem:poly}、逆三角不等式 $\nf{M_t} \ge \nf{H_t} - \nf{E_t}$ 以及 $\lambda \nf{W_t} \le \alpha / 2$，将权重衰减项直接吸收进主下降项：
+  \begin{align*}
+    \ip{H_t}{D_t + \lambda W_t}
+    &= \ip{M_t}{D_t} - \ip{E_t}{D_t} + \lambda \ip{H_t}{W_t} \\
+    &\ge \alpha \big(\nf{M_t} - \varepsilon\big) - R \nf{E_t} - \lambda \nf{H_t} \nf{W_t} \\
+    &\ge \frac{\alpha}{2} \nf{H_t} - (\alpha + R) \nf{E_t} - \alpha \varepsilon.
+  \end{align*}
+  零初始化 $M_{-1} = 0$ 使首步误差为 $E_0 = q G_0 - H_0 = -\beta H_0 + q \xi_0$。展开递推 $E_t = \beta E_{t-1} + q \xi_t + \beta (H_{t-1} - H_t)$ 得
+  \begin{equation*}
+    E_t = -\beta^{t+1} H_0 + q \sum_{j=0}^{t} \beta^{t-j} \xi_j + \beta \sum_{j=1}^{t} \beta^{t-j} (H_{j-1} - H_j).
+  \end{equation*}
+  与定理~\ref{th:stoch} 的证明相同，第二项的均方范数上界为 $q^2 v^2 / (1 - \beta^2) = v^2 q / (1 + \beta)$；第三项由光滑性得 $\nf{H_{j-1} - H_j} \le L \eta S$，累积上界为 $\beta L \eta S / q \le L \eta S / q$。对 $t = 0, \dots, T-1$ 取平均得
+  \begin{equation}\label{eq:track}
+    \bar{e}_T := \frac{1}{T} \sum_{t=0}^{T-1} \E\big[\nf{E_t}\big]
+    \le \frac{\nf{H_0}}{T q} + v \sqrt{\frac{q}{1 + \beta}} + \frac{L \eta S}{q}.
+  \end{equation}
+  将内积下界与长度上界 $S$ 代入下降不等式~\eqref{eq:descent}，取全期望并沿 $T$ 步求平均，得
+  \begin{equation}\label{eq:practicalbound}
+    \frac{\alpha}{2 T} \sum_{t=0}^{T-1} \E\big[\nf{H_t}\big]
+    \le \frac{\Delta}{\eta T} + (\alpha + R) \bar{e}_T + \alpha \varepsilon + \frac{L \eta S^2}{2}.
+  \end{equation}
+  代入定理参数 $\eta = c_\eta T^{-3/4}$、$q = c_q T^{-1/2}$ 与 $\varepsilon \le c_\varepsilon T^{-1/4}$，式~\eqref{eq:track} 中初始化项为 $\mathcal{O}(T^{-1/2})$，采样与漂移项均为 $\mathcal{O}(T^{-1/4})$，式~\eqref{eq:practicalbound} 右端其余各项至多为 $\mathcal{O}(T^{-1/4})$，故式~\eqref{eq:practical} 成立。
+
+  若改用前瞻输入 $C_t = \beta M_t + q G_t$，则 $C_t - H_t = \beta E_t + q \xi_t$。因引理~\ref{lem:poly} 对任意输入成立，总方向长度仍不超过 $S$，式~\eqref{eq:track} 保持有效；只需将式~\eqref{eq:practicalbound} 中的 $\bar{e}_T$ 替换为 $\beta \bar{e}_T + q v$，新增项 $q v = \mathcal{O}(T^{-1/2})$ 不改变 $\mathcal{O}(T^{-1/4})$ 主导阶。
+\end{proof}
+
+\subsection{\texorpdfstring{命题~\ref{pr:row}}{命题 3} 的证明}
+
+\begin{proof}[命题~\ref{pr:row} 的证明]
+  由引理~\ref{lem:poly}，五步多项式输出 $Q = D(C)$ 与输入 $C$ 共享左右奇异向量且所有非零奇异方向幅度严格为正，因此 $Q C^\top = \sum_{i=1}^{s} \sigma_i p^{\circ 5}(s_i) u_i u_i^\top$ 为对称半正定矩阵，其所有对角元非负。由此得
+  \begin{equation*}
+    \ip{C}{A Q} = \tr(A Q C^\top) = \sum_{i=1}^{m} w_i (Q C^\top)_{ii} \ge w_{\min} \tr(Q C^\top) = w_{\min} \ip{C}{Q}.
+  \end{equation*}
+  同时有 $\nf{A Q} \le w_{\max} \nf{Q}$。两式相除并除以 $\nn{C}$ 即得式~\eqref{eq:row}。
+
+  当 $m \le n$ 且每步输入均行满秩时，精确极因子满足 $Q_t Q_t^\top = I_m$，故每一行的平方范数恒等于 $1$，行均方恒为 $1 / n$。从 $v_{-1, i} = 0$ 递推式~\eqref{eq:nor}，可得 $v_{t, i} = (1 - \rho^{t+1}) / n$ 与行号 $i$ 无关。因此矩阵 $A$ 退化为数量阵，在随后的块范数恢复因子 $\nf{Q_t} / \nf{A Q_t}$ 中被精确约去，最终方向与基础 Muon 完全一致。
+\end{proof}
+
+\section{数值仿真}
+
+为逐项检验第 3--4 节的理论收敛界与多变体机制，本文整理了配套仿真代码与原始实验日志，公开仓库地址为 \url{\RepoURL}。全部矩阵优化与理论界核验实验在单线程 CPU、FP64 精度下运行，字符级语言模型实验则在 4 线程 CPU、FP32 精度及 PyTorch 2.14.1 环境下完成。
+
+\subsection{矩阵迭代仿真与收敛界实证检验}
+
+\paragraph{1. 二维旋转二次型上的过冲与滞后}
+为直观观察极因子更新在窄谷附近的振荡行为，取对角变量 $W = \diag(x, y)$、$z = (x, y)^\top$ 与旋转角为 $\pi / 6$ 的正交矩阵 $U$，考察狭长二次目标 $f(z) = \frac{1}{2} z^\top U \diag(1, 12) U^\top z$。四种方法统一从 $(-2.6, 1.25)$ 出发，取峰值步长 $0.12$ 并余弦退火至 $5\%$，运行 $60$ 步：GD 直接沿梯度更新，AdamW 取动量系数 $(0.9, 0.95)$ 且零衰减，Polar 对当前对角梯度求精确极因子，Muon-NS5 则对 $\beta = 0.95$ 的普通动量做五轮多项式近似。
+
+从图~\ref{fig:paths} 可以看到，对角矩阵的极因子等价于对各梯度坐标取符号，因而 Polar 接近谷底时仍会跨越窄谷反复折返，直观印证了注记~\ref{rem:det} 关于固定步长振荡的讨论。相比之下，Muon-NS5 的振荡频率更慢，第 $20$ 步目标值降至 $2.977$ 后于第 $30$ 步回升至 $8.139$，反映出历史动量方向与当前梯度之间的滞后效应。
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.96\linewidth]{figures/quadratic_paths.pdf}
+  \caption{旋转二次型上的优化轨迹（左）与对数目标值演化（右）。左图黑点为起点，星号为最优解，每 $5$ 步标记一次。}\label{fig:paths}
+\end{figure}
+
+\paragraph{2. 确定性收敛界核验与条件数、近似深度对比}
+为检验确定性收敛阶与病态曲率下的表现，考察已知最优解的矩阵回归问题：设 $A \in \R^{24 \times 24}$、$W_\star \in \R^{24 \times 12}$、$Y = A W_\star$，目标函数为 $f(W) = \frac{1}{2}\nf{A W - Y}^2$ 且 $f^\star = 0$，令 $A$ 的奇异值在 $[1/\kappa, 1]$ 上对数均匀分布，使光滑常数 $L = \ns{A}^2 = 1$、Hessian 条件数为 $\kappa^2$。首先固定 $\kappa = 10$，在各预算 $T$ 下均从零重新初始化，关闭动量与衰减并取常数步长 $\eta = \sqrt{2\Delta / (12 T)}$、$\varepsilon = 10^{-7}$。表~\ref{tab:det} 给出了种子 $17, 29, 43$ 的平均梯度范数与定理~\ref{th:det}、命题~\ref{pr:five} 的理论上界。预算由 $50$ 增至 $1600$ 时，NS5 平均 Frobenius 范数缩小约 $5.4$ 倍，接近理论因子 $\sqrt{32} \approx 5.66$；双对数拟合的实测斜率分别为 $-0.487$ 与 $-0.495$，且两组迭代逐步满足下降不等式检验。
+
+\begin{table}[htbp]
+  \centering\small
+  \caption{确定性收敛界检验，取种子 $17, 29, 43$ 均值并对照式~\eqref{eq:det} 与式~\eqref{eq:five} 的上界。}\label{tab:det}
+  \vspace{2pt}
+  \input{tables/deterministic_bounds}
+\end{table}
+
+接着在同一矩阵模型上固定 $800$ 步并考察 $\kappa \in \{1, 10, 100\}$ 三种条件数。每种配置先在独立种子 $999$ 上按终点损失挑选峰值步长，其中 GD 与 Momentum 的候选值为 $0.3, 1, 1.8$，AdamW、Polar 与 Muon-NS5 的候选值为 $0.003, 0.01, 0.03$，配合余弦调度 $0.05 + 0.475(1 + \cos(\pi t / 800))$，再于正式种子 $17, 29, 43$ 评估。图~\ref{fig:matrix} 与表~\ref{tab:matrix} 表明，当 $\kappa = 1$ 时，GD 取步长 $1$ 可在精确算术中一步到达最优解，而归一化更新在驻点附近仍保留有限步幅；当条件数升至 $\kappa = 100$ 时，GD 沿低曲率方向进展受阻，Muon-NS5 的平均残差约为 GD 的千分之一，与精确 Polar 处于同一量级，而 AdamW 在这组简单二次问题上残差更低。
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.99\linewidth]{figures/matrix_curves.pdf}
+  \caption{不同条件数 $\kappa(A)$ 下五种方法的平均目标差距，作图截断下限为 $10^{-16}$，原始量级见表~\ref{tab:matrix}。}\label{fig:matrix}
+\end{figure}
+
+\begin{table}[htbp]
+  \centering\small
+  \caption{不同条件数下训练 $800$ 步后的平均目标差距 $f(W_{800}) - f^\star$。}\label{tab:matrix}
+  \vspace{2pt}
+  \begin{tabular*}{0.88\linewidth}{@{\extracolsep{\fill}}lrrr@{}}
+    \toprule
+    算法 & $\kappa = 1$ & $\kappa = 10$ & $\kappa = 100$ \\
+    \midrule
+    \rowinput tables/matrix_rows.tex
+    \bottomrule
+  \end{tabular*}
+\end{table}
+
+为单独分离近似轮数的作用，我们在 $\kappa = 100$ 上固定零初始化动量 $\beta = 0.95$、峰值步长 $0.01$ 与相同余弦调度，仅替换正交化算子。表~\ref{tab:inner} 显示，五轮近似在种子 $17$ 与 $43$ 上取得最低残差，平均残差为 $3.577 \times 10^{-7}$，说明在固定动量轨迹下增加多项式轮数并不会单调降低末步残差。
+
+\begin{table}[htbp]
+  \centering\small
+  \caption{固定动量与步长后不同正交化轮数的末步目标差距，单位为 $10^{-7}$。}\label{tab:inner}
+  \vspace{2pt}
+  \input{tables/inner_depth}
+\end{table}
+
+\paragraph{3. 随机动量误差分解与 $\mathcal{O}(T^{-1/4})$ 收敛斜率验证}
+为验证随机动量的采样噪声与历史漂移权衡，换用 $A \in \R^{18 \times 12}$、$W \in \R^{12 \times 6}$ 且 $\kappa(A) = 10$ 的随机二次模型，每步叠加元素方差为 $\sigma^2 / (72 B)$ 的独立高斯梯度噪声并取 $\sigma = 0.5$。在 $24$ 组共享基础噪声上运行精确极因子算法 $256$ 步且取 $\eta = 0.008$，于后 $128$ 步统计采样项 $Z_t$ 的均方根与漂移项 $J_t$ 的平均范数。表~\ref{tab:noise} 显示实测噪声与式~\eqref{eq:var} 的理论预测高度吻合：当 $B = 1$、$\beta$ 从 $0.80$ 升至 $0.95$ 时，实测噪声由 $0.1676$ 降至 $0.0812$，几乎贴合理论值 $0.1667$ 与 $0.0801$，但漂移随之由 $0.0364$ 增至 $0.1777$；而将批量 $B$ 由 $1$ 扩大至 $16$ 时，噪声按 $1/4$ 缩小且漂移基本不变，与注记~\ref{rem:tradeoff} 的分析完全一致。
+
+\begin{table}[htbp]
+  \centering\small
+  \caption{动量系数 $\beta$ 与批量 $B$ 对采样噪声和梯度漂移的影响，理论噪声按式~\eqref{eq:var} 计算，末列为全部 $256$ 步平均梯度核范数。}\label{tab:noise}
+  \vspace{2pt}
+  \begin{tabular}{rrrrrr}
+    \toprule
+    $B$ & $\beta$ & 实测噪声 & 理论噪声 & 实测漂移 & 平均梯度 \\
+    \midrule
+    \rowinput tables/noise_results.tex
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+继续在同一随机模型与 $24$ 组配对噪声上取 $B = 1$，按定理~\ref{th:stoch} 与定理~\ref{th:practical} 的理论配比设置 $\eta = T^{-3/4}$ 与 $1 - \beta = T^{-1/2}$，在 $T \in \{100, 200, 400, 800, 1600, 3200\}$ 六档预算下从 $W_0 = 0$ 重启，其中五步组采用零初始化 $M_{-1} = 0$、$\varepsilon = 10^{-7} T^{-1/4}$ 及 $\lambda = 0.34 / (\eta T R)$ 以使条件~\eqref{eq:wdcondition} 第二式取等。如图~\ref{fig:stoch} 所示，详细数值见附录表~\ref{tab:stoch}：预算扩大至 $3200$ 时，精确组的平均梯度核范数由 $3.2142$ 降至 $1.4559$，五步组的平均梯度 Frobenius 范数由 $1.7861$ 降至 $0.8239$；对六档均值做双对数线性拟合，实测斜率分别为 $-0.229$ 与 $-0.224$，与理论 $\mathcal{O}(T^{-1/4})$ 阶紧密吻合。由于证明按每步最大方向长度 $R$ 与最坏反向衰减放缩，在 $T = 3200$ 时五步理论上界仍约为实测均值的 $12$ 倍。
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.96\linewidth]{figures/stochastic_bounds.pdf}
+  \caption{不同迭代预算 $T$ 下的随机平稳性理论上界与 $24$ 组实测均值，误差棒为样本标准差；左图对照式~\eqref{eq:stoch}，右图对照式~\eqref{eq:practicalbound}。}\label{fig:stoch}
+\end{figure}
+
+\subsection{字符级 Transformer 预训练与变体对比}
+
+\paragraph{1. 语料切分、模型配置与独立调参协议}
+语言模型实验选用公开的 Tiny Shakespeare 字符语料~\cite{data}，按原文顺序将前 $1{,}003{,}854$ 字符划为训练集，中间与末尾各 $55{,}770$ 字符分别划为调参段与正式报告段，词表仅由训练段构建，共含 $65$ 个字符。调参段包含 $871$ 个不重叠的 $64$ 字符窗口，报告段剔除与预试重合的区间后保留 $744$ 个不重叠窗口，共计 $47{,}616$ 个预测目标。模型采用两层因果 Transformer，隐藏维度 $128$、每层 $4$ 个注意力头、前馈宽度 $512$ 且词元嵌入与输出头不共享，总参数量为 $419{,}328$，其中八个二维隐藏矩阵占 $393{,}216$ 参数。训练以自然对数下的下一字符平均交叉熵 CE 为目标，批量大小 $16$、上下文长度 $64$，每轮训练 $600$ 步共处理 $614{,}400$ 个目标字符。
+
+主实验共比较六种配置：全 AdamW、基础 Muon、Moonlight、NorMuon、关闭裁剪的 Kimi 动量基线 Kimi-base 以及开启裁剪的 MuonClip。隐藏组统一取解耦衰减系数 $0.01$，辅助参数组统一由峰值学习率 $0.001$、零衰减的 AdamW 更新。AdamW 取 $\beta_1 = 0.9, \beta_2 = 0.95, \varepsilon_a = 10^{-8}$；Muon 族取 $\beta = 0.95, K = 5, \varepsilon = 10^{-7}$，NorMuon 另设 $\rho = 0.95, \varepsilon_v = 10^{-10}$。所有配置均使用 $30$ 步线性预热加余弦退火至峰值的 $10\%$，并施加阈值 $1$ 的全局梯度裁剪。为确保各方法在公平超参下对比，每组先用独立调参种子 $739$ 搜索五档峰值学习率并按调参段终点 CE 择优，完整网格得分见附录表~\ref{tab:tuning}；正式评估则在配对种子 $107, 229, 383$ 上共享初始化与批次顺序、轮换运行次序，每 $30$ 步评估一次报告段 CE，计时覆盖取批、前反向传播、梯度裁剪、优化器更新及注意力监测，不含验证与写盘。
+
+\paragraph{2. 等步数、等时间与目标交叉熵三口径主对照}
+表~\ref{tab:results} 与图~\ref{fig:family} 展示了训练 $600$ 步后的报告段 CE 表现，各配置相对基础 Muon 的逐种子差值见附录表~\ref{tab:pairs}。在全部三个种子上，五种 Muon 族配置均低于全 AdamW 的 \FAAdam{}。其中基础 Muon 平均达到 \FAMuon{}，同种子配对均差为 $0.18235 \pm 0.01032$，对应字符困惑度几何均值降低约 $20\%$；Moonlight 在全部三对种子上进一步优于基础 Muon，平均降至 \FAMoon{}，均差为 $\FDMoon$；NorMuon 均值为 \FANor{}，相对基础 Muon 均差仅 $\FDNor$ 且在种子 $107$ 与 $383$ 上方向相反，在小规模配置下尚未显现额外增益；正常学习率 $0.01$ 下 MuonClip 未触发裁剪，与 Kimi-base 的轨迹逐点重合，均达到 \FAClip{}。
+
+\begin{table}[htbp]
+  \centering\small
+  \caption{主实验在 $614{,}400$ 个训练字符后的报告段 CE（nat/字符）及平均训练耗时。}\label{tab:results}
+  \vspace{2pt}
+  \begin{tabular}{lrrrrrrr}
+    \toprule
+    配置 & 峰值学习率 & 种子 107 & 种子 229 & 种子 383 & 均值 & 标准差 & 秒 \\
+    \midrule
+    \rowinput tables/family_final.tex
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.98\linewidth]{figures/family_training.pdf}
+  \caption{左图为各配置平均报告段 CE 随训练步数的收敛曲线，Kimi-base 与 MuonClip 重合；右图为同种子相对基础 Muon 的终点 CE 差值，空心点为单个种子，菱形为均值，负值表示更优。}\label{fig:family}
+\end{figure}
+
+从实际用时看，单步正交化使 Muon 族训练 $600$ 步耗时 $5.40\sim 5.77\text{ s}$，高于 AdamW 的 $3.75\text{ s}$。若取 $18$ 次正式运行的最短总时长 \FCommon{} 秒在各曲线上做线性插值，等时结果与累计衰减见附录表~\ref{tab:time}：AdamW、基础 Muon 与 Moonlight 的等时平均 CE 依次为 \FCAdam{}、\FCMuon{} 与 \FCMoon{}，基础 Muon 相对 AdamW 的优势虽由等步时的 $0.1824$ 收窄至 $0.1012$ nat/字符，但依然领先明显。进一步按首次向下穿越给定目标 CE 的线性插值时间统计，表~\ref{tab:goal} 显示：到达 CE $2.30$ 和 $2.20$ 时基础 Muon 略快于 Moonlight；当目标收紧至 CE $2.10$ 时，AdamW、基础 Muon 与 Moonlight 分别需要 \GoalAdam{}、\GoalMuon{} 与 \GoalMoon{} 秒，Moonlight 实现反超；要求达到 CE $2.00$ 时，三次 AdamW 运行在预算内均未达标。
+
+\begin{table}[htbp]
+  \centering\small
+  \caption{首次达到给定目标 CE 的平均训练秒数，括号内为达标运行数与总数，横线表示全部未达标。}\label{tab:goal}
+  \vspace{2pt}
+  \input{tables/lm_targets}
+\end{table}
+
+\paragraph{3. 匹配衰减下的 $2 \times 2$ 分层宽度步幅归因}
+为排除调参网格与累计衰减不一致带来的混杂因素，我们先做了两组敏感性核验：将 AdamW 改用调参段几乎持平的次优档 $0.003$ 后，正式平均 CE 为 \FSAdam{}，仍明显落后于各 Muon 方案；将 Moonlight 的衰减系数由 $0.01$ 调至 $0.03$ 以逐步匹配基础 Muon 的 $\eta_t \lambda$ 后，平均 CE 为 \FSShape{}，优势依然稳定。
+
+在此基础上，为定位 Moonlight 相对基础 Muon 的改善究竟来自哪一层权重，我们将每层四个隐藏矩阵按输入宽度分为两组：第一组包含融合 QKV、注意力输出与前馈扩张共 $6$ 块矩阵，输入宽度均为 $n = 128$；第二组包含 $2$ 块前馈收缩矩阵，输入宽度为 $n = 512$。定义两套逐步匹配 $\eta_t \lambda$ 的配置 $\mathrm{J} = (s_{\mathrm{J}}, 0.03, 0.01)$ 与 $\mathrm{L} = (s_{\mathrm{L}}, 0.01, 0.03)$，三个参数依次对应形状因子、峰值学习率与衰减系数。在相同方向下，L 相对 J 的步幅倍数为
+\begin{equation*}
+  \frac{0.01\, s_{\mathrm{L}}}{0.03\, s_{\mathrm{J}}} = \frac{0.2\sqrt{n}}{3} =
+  \begin{cases}
+    0.7542, & n = 128, \\
+    1.5085, & n = 512.
+  \end{cases}
+\end{equation*}
+也就是说，L 相对 J 在第一组上缩小了步幅，而在第二组上放大了步幅。独立切换两组设置构成共 $12$ 次训练的 $2 \times 2$ 析因实验，结果见表~\ref{tab:widths}。无论第二组取 J 还是 L，将第一组从 J 切换为 L 分别带来 $-0.01348$ 与 $-0.01672$ 的均差，且全部 $6$ 对配对差均为负；相反，单独切换第二组收缩层的均差仅为 $+0.00144$ 与 $-0.00181$，种子间方向亦不一致，交互项 $(c_{\mathrm{LL}} - c_{\mathrm{LJ}}) - (c_{\mathrm{JL}} - c_{\mathrm{JJ}}) = -0.00324$ 在三种子上正负互现。由此可以确认，Moonlight 在该模型中的主要收益源于对 $n = 128$ 矩阵组步幅的有效收缩，而非放大收缩层步幅。
+
+\begin{table}[htbp]
+  \centering\small
+  \caption{匹配累计衰减后，按输入宽度分组切换步幅的终点 CE 析因对照。}\label{tab:widths}
+  \vspace{2pt}
+  \begin{tabular*}{0.94\linewidth}{@{\extracolsep{\fill}}ccrrrrr@{}}
+    \toprule
+    $n = 128$ & $n = 512$ & 种子 107 & 种子 229 & 种子 383 & 均值 & 标准差 \\
+    \midrule
+    \rowinput tables/widths.tex
+    \bottomrule
+  \end{tabular*}
+\end{table}
+
+\paragraph{4. 正交化步数 $K$ 的等步与等时权衡}
+为考察增加正交化轮数能否抵消额外耗时，我们在零衰减对照中固定前瞻动量、峰值学习率 $0.03$ 与形状因子 $s_{\mathrm{J}}$，仅改变步数 $K \in \{1, 3, 5, 8\}$，并取 $12$ 次运行的最短用时 \DepthSeconds{} 秒作为共同时间预算。图~\ref{fig:budget} 与表~\ref{tab:depth} 清楚呈现了单步精度与单位时间进展之间的权衡：固定 $600$ 步时，$K$ 由 $1$ 增至 $3$ 使 CE 下降约 $0.16$，继续增至 $K = 8$ 仅再降 \EightGain{}，耗时却由 \MTime{} 秒升至 \EightTime{} 秒；在固定时间预算下，$K = 3$ 取得最低平均 CE $1.9064$，$K = 5$ 以 $1.9189$ 紧随其后，而 $K = 8$ 因单步开销过高反而升至 $1.9526$。
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.98\linewidth]{figures/lm_depth_budget.pdf}
+  \caption{零衰减下正交化步数 $K$ 在固定步数（左）与固定时间 \DepthSeconds{} 秒（右）下的报告段 CE 对比。}\label{fig:budget}
+\end{figure}
+
+\begin{table}[htbp]
+  \centering\small
+  \caption{零衰减正交化深度 $K$ 消融对照，两个差值列分别为当前预算下相对 $K = 5$ 的配对均差。}\label{tab:depth}
+  \vspace{2pt}
+  \input{tables/lm_depth}
+\end{table}
+
+\paragraph{5. 有限步近似的奇异谱误差与方向对齐诊断}
+为从实证上回答“最弱奇异方向误差很大时，五步近似为何仍能维持良好收敛”这一问题，我们先在 $64 \times 32$、正奇异值在 $[10^{-3}, 1]$ 上对数均匀分布的合成矩阵上观察各轮多项式响应。如图~\ref{fig:spectrum} 所示，五轮迭代后最弱的若干尾部奇异方向仍远低于 $1$，中段方向则略高于 $1$；但按式~\eqref{eq:ab}，大奇异值在加权内积中占主导权重，极弱方向的欠逼近对整体对齐影响很小。
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.80\linewidth]{figures/modes_aligned.pdf}
+  \caption{不同步数五次多项式对 $64 \times 32$ 对数均匀谱矩阵各奇异方向的幅度映射，精确极因子参照值为 $1$。}\label{fig:spectrum}
+\end{figure}
+
+接着重放三次 $K = 5$ 训练，全部 $63$ 个检查点 CE 均与原记录吻合至 $10^{-6}$ 以内；于第 $1, 100, 300, 600$ 步抽取全部八块前瞻动量 $C_t$ 共 $96$ 份样本，以 FP64 SVD 求取精确极因子 $P(C_t)$，并统计不同深度 $K$ 下的谱范数误差 $\delta = \ns{D - P(C_t)}$、加权对齐比 $a$ 与归一化平方长度 $b$，结果见表~\ref{tab:layer} 及附录表~\ref{tab:trace}。五轮近似下，尽管多达 \DNear{} 份样本的最差方向误差达到 $\delta \ge 0.99$、中位数高达 \DMed{}，四类权重块的加权对齐比中位数仍稳定落在 $0.876\sim 0.884$ 之间，整体中位数为 \AMed{}。这组来自真实训练轨迹的诊断结果直接解释了引理~\ref{lem:poly} 与定理~\ref{th:practical} 为何无需依赖 $\delta \to 0$ 即可保证有效下降。
+
+\begin{table}[htbp]
+  \centering\small
+  \caption{五轮近似在字符 Transformer 四类隐藏权重块上的真实动量诊断，每类跨两层、四时刻与三种子共 $24$ 份样本。}\label{tab:layer}
+  \vspace{2pt}
+  \input{tables/lm_layers}
+\end{table}
+
+\paragraph{6. 高学习率压力测试下的 QK-Clip 稳定性验证}
+在选定的正常峰值学习率 $0.01$ 下，三次 MuonClip 运行累计监测了 \FHeadSteps{} 个单步单头次，观测到的最大注意力 logit 仅为 \FPeak{}，远低于阈值 $\tau = 100$，因此触发次数为 \FEvents{}。为检验异常尺度下的裁剪反馈，取调参网格最高档学习率 $0.04$ 开展配对压力实验，每次运行包含 $4{,}800$ 个头次。表~\ref{tab:stress} 与图~\ref{fig:stress} 显示，前 $60$ 步两组均无越界；第 $121$ 步起未裁剪组全部头次持续越界，最大 logit 飙升至 $1840\sim 2262$；开启 QK-Clip 后，最大 logit 被有效压制在 $132\sim 145$，全程越界头次由 \StressOffCount{} 次即 \StressOffPct\% 降至 \StressOnCount{} 次即 \StressOnPct\%，末 $30$ 步仅余 $8 / 720$ 次越界，同时三个种子的平均报告段 CE 也由 \FStressBase{} 改善至 \FStressClip{}。
+
+\begin{table}[htbp]
+  \centering\small
+  \caption{峰值学习率 $0.04$ 压力测试下关闭与开启 QK-Clip 的逐种子对照。}\label{tab:stress}
+  \vspace{2pt}
+  \begin{tabular}{rrrrrrr}
+    \toprule
+     & \multicolumn{2}{c}{本次运行最大 logit} & \multicolumn{2}{c}{越阈值头次} & \multicolumn{2}{c}{终点 CE} \\
+    \cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(l){6-7}
+    种子 & 关闭 & 开启 & 关闭 & 开启 & 关闭 & 开启 \\
+    \midrule
+    \rowinput tables/stress_final.tex
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.96\linewidth]{figures/lm_qk_rate.pdf}
+  \caption{高学习率 $0.04$ 压力测试下的历史最大 logit（左）与每 $30$ 步越阈值比例（右），阴影表示 $3$ 个种子的分布范围。}\label{fig:stress}
+\end{figure}
+
+\paragraph{7. 计算代价与实验边界说明}
+综合上述仿真结果，在 $41.9$ 万参数的小型模型与单机 CPU 环境下，五步正交化引入的单步额外开销使 Muon 的 $600$ 步总用时较 AdamW 高出约 $44\%$；但凭借更高的每步下降效率，Muon 与 Moonlight 在等时与目标损失口径下依然保持明显优势。在更大规模的 GPU 预训练中，前反向矩阵乘的计算占比远大于优化器更新，正交化的相对耗时还会进一步缩小。此外，本文语言模型实验基于单一公开字符语料与 $3$ 组配对种子完成，分层宽度对照中 $n = 128$ 组同时包含注意力投影与前馈扩张两类模块，在更宽模型架构下对各模块单独做步幅扫描以彻底分离模块功能与矩阵形状，仍有待进一步检验。
+
+\section{结论}
+
+本文围绕面向大语言模型训练的 Muon 类矩阵优化算法，梳理了算法演进脉络，完成了非凸收敛性理论分析，并通过矩阵与字符级语言模型双层仿真检验了核心机制。理论方面，精确极因子在谱范数约束下同时利用全部非零奇异方向，在确定性与随机动量设定下分别达到 $\mathcal{O}(T^{-1/2})$ 与 $\mathcal{O}(T^{-1/4})$ 的平均核范数平稳性界。针对实用五步经验多项式，本文借助区间算术控制加权方向对齐与输出长度，在零初始化、正稳定分母与受控解耦衰减下无需渐近正交假设即证得 $\mathcal{O}(T^{-1/4})$ 的平均梯度 Frobenius 范数界，并结合右预条件表示阐明了解耦衰减对应随动量衰减的动态正则项；此外还证明了 NorMuon 行缩放的单步对齐下界及其在满秩宽矩阵上的精确抵消性质。
+
+数值仿真方面，矩阵实验准确核验了确定性与随机收敛斜率，并复现了动量系数对采样噪声与梯度漂移的权衡关系。字符级 Transformer 实验在等步数、等时间与目标交叉熵三种预算口径下均证实了 Muon 与 Moonlight 相对 AdamW 的优势；进一步的匹配衰减 $2 \times 2$ 析因对照、96 份真实动量奇异谱诊断与高学习率压力测试，则分别定位了分层步幅的真实收益来源，解释了尾部谱误差接近 $1$ 时整体对齐仍保持高位的机理，并验证了 QK-Clip 对异常注意力分数的局部抑制作用。
+
+后续研究可沿两个方向继续深化：其一，在更大规模的预训练语料与多样化网络宽度下，分别独立调节注意力 QKV、输出投影与前馈层的步幅尺度，进一步解耦模块功能与矩阵长宽比各自的影响；其二，将实用五步多项式与右预条件分析推广至多层联合参数空间、低秩分布式正交化算法 Dion 以及广义 $(L_0, L_1)$-光滑条件，以更贴近超大规模分布式训练的真实收敛行为。
+
+\section*{仿真代码与可复现说明}
+
+本文全部算法实现、矩阵与字符语言模型仿真脚本、Tiny Shakespeare 语料、原始 CSV/JSON 实验日志以及论文矢量图与三线表自动生成程序均整理于公开代码仓库：
+\begin{center}
+  \url{\RepoURL}
+\end{center}
+在仓库根目录依次执行以下两条命令，即可在不重新训练的前提下完成全部存档日志核验与论文图表重绘，完整重训命令见根目录 \texttt{README.md}：
+\begin{center}
+  \texttt{python3 code/check\_results.py} \qquad\text{与}\qquad \texttt{python3 reproduce.py}
+\end{center}
+
+\bibliographystyle{unsrt}
+\bibliography{refs}
+
+\clearpage
+\appendix
+\section{选参记录与补充实验数据}
+
+表~\ref{tab:tuning} 列出了主实验六种配置在独立调参种子 $739$ 上的五档峰值学习率搜索得分。候选网格从左至右依次排列：AdamW 取 $0.0003$、$0.001$、$0.003$、$0.006$、$0.01$，Muon 与 NorMuon 取 $0.003$、$0.01$、$0.03$、$0.06$、$0.10$，Moonlight 与两种 Kimi 配置取 $0.001$、$0.003$、$0.01$、$0.02$、$0.04$，各组最优档均落于网格内部。表~\ref{tab:time} 与表~\ref{tab:pairs} 分别补充了共同训练时间 \FCommon{} 秒处的等时 CE、全部 $600$ 步的隐藏权重累计乘法衰减以及相对基础 Muon 的逐种子终点差值。
+
+\begin{table}[htbp]
+  \centering\small
+  \caption{五档学习率调参段终点 CE，种子 $739$ 各训练 $600$ 步，粗体为选用档位。}\label{tab:tuning}
+  \vspace{2pt}
+  \begin{tabular}{lrrrrr}
+    \toprule
+    配置 & 第 1 档 & 第 2 档 & 第 3 档 & 第 4 档 & 第 5 档 \\
+    \midrule
+    \rowinput tables/family_tune.tex
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+  \centering\small
+  \caption{共同用时 \FCommon{} 秒处的平均报告段 CE 与 $600$ 步隐藏权重累计衰减。}\label{tab:time}
+  \vspace{2pt}
+  \begin{tabular}{lrr}
+    \toprule
+    配置 & 等时 CE & $\prod_{t=0}^{599}(1 - \eta_t \lambda)$ \\
+    \midrule
+    \rowinput tables/family_time.tex
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+  \centering\small
+  \caption{相对基础 Muon 的逐种子终点 CE 配对差值，负值表示 CE 更低。}\label{tab:pairs}
+  \vspace{2pt}
+  \input{tables/lm_pairs}
+\end{table}
+
+\clearpage
+表~\ref{tab:stoch} 与表~\ref{tab:trace} 分别给出图~\ref{fig:stoch} 的随机收敛界原始统计数据，以及在相同 $96$ 份真实前瞻动量样本上改变多项式迭代深度 $K$ 时的谱误差与对齐分布。
+
+\begin{table}[htbp]
+  \centering\small
+  \caption{图~\ref{fig:stoch} 的随机平稳性实测均值与理论上界数值，共 $24$ 组配对噪声。}\label{tab:stoch}
+  \vspace{2pt}
+  \input{tables/stochastic_bounds}
+\end{table}
+
+\begin{table}[htbp]
+  \centering\small
+  \caption{$96$ 份真实前瞻动量样本在不同正交化步数 $K$ 下的谱误差 $\delta$ 与对齐指标 $a, b$。}\label{tab:trace}
+  \vspace{2pt}
+  \begin{tabular}{rrrrrr}
+    \toprule
+    $K$ & $\delta$ 中位数 & $\delta$ 最大值 & $a$ 最小值 & $a$ 中位数 & $b$ 中位数 \\
+    \midrule
+    \rowinput tables/trace_depth.tex
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\end{document}
