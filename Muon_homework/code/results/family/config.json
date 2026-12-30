@@ -1,0 +1,196 @@
+{
+  "grid": {
+    "AdamW": [
+      0.0003,
+      0.001,
+      0.003,
+      0.006,
+      0.01
+    ],
+    "Muon": [
+      0.003,
+      0.01,
+      0.03,
+      0.06,
+      0.1
+    ],
+    "Moonlight": [
+      0.001,
+      0.003,
+      0.01,
+      0.02,
+      0.04
+    ],
+    "NorMuon": [
+      0.003,
+      0.01,
+      0.03,
+      0.06,
+      0.1
+    ],
+    "KimiBase": [
+      0.001,
+      0.003,
+      0.01,
+      0.02,
+      0.04
+    ],
+    "MuonClip": [
+      0.001,
+      0.003,
+      0.01,
+      0.02,
+      0.04
+    ]
+  },
+  "chosen": {
+    "AdamW": 0.006,
+    "Muon": 0.03,
+    "Moonlight": 0.01,
+    "NorMuon": 0.03,
+    "KimiBase": 0.01,
+    "MuonClip": 0.01
+  },
+  "tune_seed": 739,
+  "seeds": [
+    107,
+    229,
+    383
+  ],
+  "orders": [
+    [
+      "AdamW",
+      "Muon",
+      "Moonlight",
+      "NorMuon",
+      "KimiBase",
+      "MuonClip"
+    ],
+    [
+      "MuonClip",
+      "KimiBase",
+      "NorMuon",
+      "Moonlight",
+      "Muon",
+      "AdamW"
+    ],
+    [
+      "NorMuon",
+      "KimiBase",
+      "MuonClip",
+      "AdamW",
+      "Muon",
+      "Moonlight"
+    ]
+  ],
+  "steps": 600,
+  "context": 64,
+  "batch": 16,
+  "data": {
+    "vocab": [
+      "\n",
+      " ",
+      "!",
+      "$",
+      "&",
+      "'",
+      ",",
+      "-",
+      ".",
+      "3",
+      ":",
+      ";",
+      "?",
+      "A",
+      "B",
+      "C",
+      "D",
+      "E",
+      "F",
+      "G",
+      "H",
+      "I",
+      "J",
+      "K",
+      "L",
+      "M",
+      "N",
+      "O",
+      "P",
+      "Q",
+      "R",
+      "S",
+      "T",
+      "U",
+      "V",
+      "W",
+      "X",
+      "Y",
+      "Z",
+      "a",
+      "b",
+      "c",
+      "d",
+      "e",
+      "f",
+      "g",
+      "h",
+      "i",
+      "j",
+      "k",
+      "l",
+      "m",
+      "n",
+      "o",
+      "p",
+      "q",
+      "r",
+      "s",
+      "t",
+      "u",
+      "v",
+      "w",
+      "x",
+      "y",
+      "z"
+    ],
+    "train_chars": 1003854,
+    "val_chars": 111540,
+    "sha256": "86c4e6aa9db7c042ec79f339dcb96d42b0075e16b8fc2e86bf0ca57e2dc565ed",
+    "tune_chars": 55770,
+    "report_chars": 55770,
+    "tune_windows": 871,
+    "report_windows": 744,
+    "report_starts_sha256": "5affb45c0e604f69b1972f57d2051309b5bc523482d376afc6f1d1f349f944be"
+  },
+  "decay_hidden": 0.01,
+  "decay_aux": 0.0,
+  "aux_lr": 0.001,
+  "momentum": 0.95,
+  "row_beta": 0.95,
+  "ns_steps": 5,
+  "threshold": 100.0,
+  "threads": 4,
+  "device": "cpu",
+  "dtype": "float32",
+  "torch": "2.14.1",
+  "numpy": "2.3.5",
+  "python": "3.12.14",
+  "platform": "macOS-27.2.1-arm64-arm-64bit",
+  "checks": {
+    "qk_before": [
+      200.0,
+      50.0
+    ],
+    "qk_after": [
+      100.00000000000003,
+      50.0
+    ],
+    "value_factors": [
+      1.0,
+      1.0
+    ],
+    "normuon_raw_norm": 4.123105625617661,
+    "normuon_adjusted_norm": 4.123105625571562
+  }
+}

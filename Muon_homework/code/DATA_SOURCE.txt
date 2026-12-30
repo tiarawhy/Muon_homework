@@ -1,0 +1,15 @@
+Tiny Shakespeare data provenance
+
+Downloaded on 2026-10-26 from:
+https://raw.githubusercontent.com/karpathy/char-rnn/master/data/tinyshakespeare/input.txt
+
+Repository:
+https://github.com/karpathy/char-rnn/tree/master/data/tinyshakespeare
+
+Bytes: 1115394
+SHA-256: 86c4e6aa9db7c042ec79f339dcb96d42b0075e16b8fc2e86bf0ca57e2dc565ed
+
+The corpus contains excerpts of Shakespeare's plays. No standalone top-level
+LICENSE file was listed in the char-rnn repository at the access date. This
+notice records the data origin and does not invent an upstream license or
+claim authorship of the corpus. No char-rnn implementation code was copied.

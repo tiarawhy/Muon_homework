@@ -1,0 +1,31 @@
+{
+  "torch": "2.14.1",
+  "settings": {
+    "J": {
+      "recipe": "Muon",
+      "lr": 0.03,
+      "weight_decay": 0.01
+    },
+    "L": {
+      "recipe": "Moonlight",
+      "lr": 0.01,
+      "weight_decay": 0.029999999999999995
+    }
+  },
+  "seeds": [
+    107,
+    229,
+    383
+  ],
+  "widths": [
+    128,
+    512
+  ],
+  "cases": [
+    "JJ",
+    "JL",
+    "LJ",
+    "LL"
+  ],
+  "report": "5affb45c0e604f69b1972f57d2051309b5bc523482d376afc6f1d1f349f944be"
+}
